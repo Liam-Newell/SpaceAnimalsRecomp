@@ -122,7 +122,7 @@ enum Zone : int {
     // joueurs), un joueur de cette liste
     Z_PADJ_G, Z_PADJ_D, Z_PADJ_LISTE, Z_PADJ_L0, Z_PADJ_L_FIN = Z_PADJ_L0 + 3,
     Z_ONGLET_IMAGE, Z_ONGLET_HDR, Z_HDR_G, Z_HDR_D, Z_HDR_PIC_G, Z_HDR_PIC_D, Z_HDR_BLANC_G, Z_HDR_BLANC_D,   // page
-                                                                          // Graphismes : onglets, HDR
+    Z_FORMAT_G, Z_FORMAT_D,                                               // Graphismes : onglets, format, HDR
 };
 constexpr int NB_JOUEURS = 4;   // co-op local : joueurs au plus (local_players, comme le jeu : runtime/os/gfx.h)
 
@@ -191,6 +191,9 @@ struct ReglagesJeu {   // recomp.ini du jeu
     bool hdr = false;
     int hdr_pic = 1000;
     int hdr_blanc = 203;
+    // format de l'image (aspect_ratio) : 16:9 (celui de la console), 21:9, 32:9 ou auto (celui de l'écran) ; plus large
+    // que 16:9, le jeu rend nativement à ce format
+    std::string format = "16:9";
 };
 
 // Manettes vues par le launcher (manette.cpp, SDL3 : onglet Manette de la page Contrôles)
@@ -255,7 +258,7 @@ struct App {
     int onglet_controles = 0;      // page Contrôles : onglet 0 Clavier, 1 Manette, 2 Souris, 3 Joueurs
     int pad_joueur = 0;            // onglet Manette : le joueur dont les boutons sont montrés (0 à 3)
     bool liste_joueurs = false;    // onglet Manette : liste des joueurs ouverte sous le bandeau
-    int onglet_graphismes = 0;     // page Graphismes : onglet 0 Image, 1 HDR
+    int onglet_graphismes = 0;     // page Graphismes : onglet 0 Image, 1 Écran (format, HDR)
     int capture_pad = -1;          // onglet Manette : bouton de la Switch qui attend un appui sur la manette ; -1 : aucun
     uint32_t pad_tenues = 0;       // entrées déjà appuyées quand l'attente a commencé (ne comptent qu'une fois relâchées)
     bool pad_nav = false;          // sélection menée par la manette (zone_survol) : cadre dessiné, souris ignorée
