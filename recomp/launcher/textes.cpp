@@ -89,6 +89,17 @@ const Texte TEXTES[] = {
     {"reg_natif_dlss", L"expérimental : agrandi par le DLSS", L"experimental: enlarged by DLSS"},
     // page Graphismes (2026-11-12)
     {"gra_titre", L"GRAPHISMES", L"GRAPHICS"},
+    // onglets IMAGE · HDR de la page Graphismes ; onglet HDR : sortie HDR10 du jeu
+    {"ong_image", L"IMAGE", L"IMAGE"},
+    {"ong_hdr", L"HDR", L"HDR"},
+    {"hdr_mode", L"HDR", L"HDR"},
+    {"hdr_mode_aide", L"sortie HDR10 du jeu", L"the game's HDR10 output"},
+    {"hdr_pic", L"Luminosité maximale", L"Peak brightness"},
+    {"hdr_pic_aide", L"celle de votre écran", L"your screen's"},
+    {"hdr_blanc", L"Blanc papier", L"Paper white"},
+    {"hdr_blanc_aide", L"interface et scènes SDR", L"interface and SDR scenes"},
+    {"hdr_note", L"Le jeu a sa propre sortie HDR10 : il s'en sert quand l'écran est en HDR (Paramètres de Windows › Système › Écran › Utiliser HDR), sinon il reste en SDR. Luminosité maximale : celle de votre écran (voir ses caractéristiques, ou l'outil d'étalonnage HDR de Windows). Blanc papier : 203 nits est la valeur de référence. Valable au prochain lancement du jeu.",
+     L"The game has its own HDR10 output: it uses it when the screen is in HDR (Windows Settings › System › Display › Use HDR), otherwise it stays in SDR. Peak brightness: your screen's (see its specifications, or the Windows HDR Calibration app). Paper white: 203 nits is the reference value. Applies the next time the game starts."},
     {"reg_gpu", L"Carte graphique", L"Graphics card"},
     {"gpu_auto", L"Automatique", L"Automatic"},
     {"gpu_auto_carte", L"Auto : ", L"Auto: "},
