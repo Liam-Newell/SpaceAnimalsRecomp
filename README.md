@@ -189,6 +189,7 @@ SpaceAnimalsRecomp so far.
 | 🔧 | Graphics (NVN on Vulkan) | 90% | The whole game draws correctly on NVIDIA; AMD support improved in 1.0.3; Intel is untested |
 | 🔧 | Controls | 90% | Keyboard and controllers (Xbox, PlayStation, Switch Pro, Joy-Con), all remappable in the launcher or in game |
 | 🔧 | HDR | 80% | Experimental: the game's own HDR10 output, when HDR is on in Windows (asked for in #30) |
+| 🔧 | Ultrawide (21:9, 32:9) | 70% | Experimental: the game renders natively in the screen's format, menus and HUD stay 16:9 in the middle (asked for in #2) |
 | 🔧 | Mouse controls | 60% | Experimental since 1.2.0, Windows only: the game's own mouse mode, with the PC mouse |
 | 🔧 | In-game menu | 70% | Since 1.2.0: F1, Insert, or Guide on a controller; settings without going back to the launcher |
 | 🔧 | Linux | 60% | Experimental since 1.2.0: AppImage and `.deb`, Steam Deck included; DLSS on NVIDIA RTX, no FSR yet |
@@ -200,7 +201,6 @@ SpaceAnimalsRecomp so far.
 | 🗺️ | Online play | 0% | Planned: the game's online modes |
 | 🗺️ | amiibo | 0% | Planned: the game's amiibo features |
 | 🗺️ | Several controllers at once | 0% | Planned |
-| 🗺️ | Ultrawide (21:9, 32:9) | 0% | Possibly feasible, not started (asked for in #2) |
 | 🗺️ | 5.1 surround sound | 0% | Planned, as an experimental option: the game already mixes in 5.1 (asked for in #28) |
 
 ✅ done · 🔧 in progress · 🗺️ roadmap
