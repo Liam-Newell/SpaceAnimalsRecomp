@@ -121,6 +121,8 @@ enum Zone : int {
     // onglet Manette : ‹ › le joueur dont les boutons sont montrés (chacun les siens), le bandeau (ouvre la liste des
     // joueurs), un joueur de cette liste
     Z_PADJ_G, Z_PADJ_D, Z_PADJ_LISTE, Z_PADJ_L0, Z_PADJ_L_FIN = Z_PADJ_L0 + 3,
+    Z_ONGLET_IMAGE, Z_ONGLET_HDR, Z_HDR_G, Z_HDR_D, Z_HDR_PIC_G, Z_HDR_PIC_D, Z_HDR_BLANC_G, Z_HDR_BLANC_D,   // page
+                                                                          // Graphismes : onglets, HDR
 };
 constexpr int NB_JOUEURS = 4;   // co-op local : joueurs au plus (local_players, comme le jeu : runtime/os/gfx.h)
 
@@ -184,6 +186,11 @@ struct ReglagesJeu {   // recomp.ini du jeu
     int souris_vitesse = 100;
     int souris_boutons[NB_BOUTONS_SOURIS] = {K_R, K_ZR, K_RSTICK, -1, -1, -1, -1};
     int joueurs = 4;   // co-op local : joueurs en local, 1 à 4 (local_players ; 1 : toutes les manettes au joueur 1)
+    // HDR (hdr) : le jeu sort en HDR10 quand l'écran est en HDR dans Windows ; luminosité maximale de l'écran (hdr_peak)
+    // et blanc papier (hdr_paper_white), en nits
+    bool hdr = false;
+    int hdr_pic = 1000;
+    int hdr_blanc = 203;
 };
 
 // Manettes vues par le launcher (manette.cpp, SDL3 : onglet Manette de la page Contrôles)
@@ -248,6 +255,7 @@ struct App {
     int onglet_controles = 0;      // page Contrôles : onglet 0 Clavier, 1 Manette, 2 Souris, 3 Joueurs
     int pad_joueur = 0;            // onglet Manette : le joueur dont les boutons sont montrés (0 à 3)
     bool liste_joueurs = false;    // onglet Manette : liste des joueurs ouverte sous le bandeau
+    int onglet_graphismes = 0;     // page Graphismes : onglet 0 Image, 1 HDR
     int capture_pad = -1;          // onglet Manette : bouton de la Switch qui attend un appui sur la manette ; -1 : aucun
     uint32_t pad_tenues = 0;       // entrées déjà appuyées quand l'attente a commencé (ne comptent qu'une fois relâchées)
     bool pad_nav = false;          // sélection menée par la manette (zone_survol) : cadre dessiné, souris ignorée
