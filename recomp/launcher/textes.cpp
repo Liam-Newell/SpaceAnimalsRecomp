@@ -227,6 +227,26 @@ const Texte TEXTES[] = {
     {"ong_manette", L"MANETTE", L"CONTROLLER"},
     // onglet Souris : mode souris du jeu (Joy-Con 2 droit tenu comme une souris)
     {"ong_souris", L"SOURIS", L"MOUSE"},
+    {"ong_joueurs", L"JOUEURS", L"PLAYERS"},
+    {"jou_nb", L"Joueurs en local", L"Local players"},
+    {"jou_nb_aide", L"co-op local, une manette par joueur", L"local co-op, one controller per player"},
+    {"jou_un", L"1 (toutes les manettes)", L"1 (all controllers)"},
+    {"jou_joueur", L"JOUEUR %d", L"PLAYER %d"},
+    {"jou_clavier", L"Clavier (aucune manette)", L"Keyboard (no controller)"},
+    {"jou_libre", L"Appuyez sur un bouton pour rejoindre", L"Press a button to join"},
+    {"jou_rendre", L"TOUT RENDRE", L"RELEASE ALL"},
+    {"jou_note", L"Chaque manette rejoint à son premier appui, comme le premier joueur libre ; le jeu garde ces joueurs. "
+                 L"‹ › : échanger avec le joueur d'avant ou d'après. Clic sur un joueur : il rend sa manette. Le clavier "
+                 L"pilote toujours le joueur 1. Une manette branchée pendant la partie rejoint de même.",
+     L"Each controller joins on its first press, as the first free player; the game keeps these players. ‹ ›: swap "
+     L"with the previous or next player. Click a player: it releases its controller. The keyboard always drives "
+     L"player 1. A controller plugged in during the game joins the same way."},
+    {"jou_note_un", L"Joueurs en local : 1. Toutes les manettes et le clavier pilotent le joueur 1, comme avant le co-op.",
+     L"Local players: 1. Every controller and the keyboard drive player 1, as before co-op."},
+    {"jou_sans_sdl", L"Manettes non lues : SDL3.dll introuvable (outils\\sdl3). Dans le jeu, chaque manette rejoint à son premier appui.",
+     L"Controllers not read: SDL3.dll not found (outils\\sdl3). In the game, each controller joins on its first press."},
+    {"jou_accueil", L"JOUEURS", L"PLAYERS"},
+    {"jou_accueil_libre", L"%d manette(s) sans joueur : appuyez sur un bouton", L"%d controller(s) without a player: press a button"},
     {"sou_mode", L"Mode souris", L"Mouse mode"},
     {"sou_mode_aide", L"visée à la souris, comme un Joy-Con 2", L"mouse aiming, like a Joy-Con 2"},
     {"sou_oui", L"Activé", L"On"},

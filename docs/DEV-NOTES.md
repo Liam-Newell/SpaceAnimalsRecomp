@@ -4282,6 +4282,20 @@ way.
   and `svc_hid.cpp` as they are, with fake SDL controllers and kernel stubs: joins, held press, doubles, rumble,
   DisconnectNpad, swap, unplugging, keyboard/mouse and controller together on player 1, Npad No2 in shared memory,
   the controller applet, `local_players = 1`.
-- **Not checked in the game yet** (no game dump on the machine that wrote it): which styles the co-op modes accept,
-  and whether the game calls ShowControllerSupport through this export. `RECOMP_INPUT_LOG=1` and the `hid` lines
-  (`SetSupportedNpadStyleSet`, `command N accepted`, `controller applet`) tell.
+- **Checked in the game** (v131072 dump, two Xbox One controllers, 2026-12-07): 2-player co-op starts and plays in
+  split screen. Player 2 is accepted as a Pro controller (FullKey), and the game calls ShowControllerSupport through
+  this export (`controller applet …, 2 to 2 players: 2`), so the "Number of Players" screen moves on.
+- **Players shown and chosen** (requested after the first test: the players had no feedback):
+  - In the game (`menu.cpp`): a short message at the bottom left when a player joins or leaves, and when a controller
+    without a player is plugged in (`menu::annonce`, called by `input.cpp` under `g_places_lk`). F1 › Controls has
+    "Local players" (applies at once: `repartir` frees the players above the new count) and a "Players and
+    controllers" page: Left/Right swaps two players, Enter releases a controller (it joins again on its next press),
+    "Release all" lets the players press again in the order they want. The controller lights follow their player
+    every frame.
+  - In the launcher (`manette.cpp`, `dessin.cpp`): the same join rule while the launcher reads the controllers, the
+    PLAYERS card on the home screen, and a Players tab on the Controls page (count, swap, release). The press that
+    makes players 2-4 join doesn't drive the launcher.
+  - Launcher to game: `RECOMP_PLAYERS` holds one controller identity per player, separated by `|`. The identity is
+    `SDL_GetGamepadPath`, or the name and its rank among controllers of that name when SDL gives no path; the launcher
+    and the game compute it the same way. The game gives each of these controllers its player as soon as SDL sees it,
+    with no press, during the first 3 s (`RESERVE_MS`); a player whose controller isn't found is then left free.

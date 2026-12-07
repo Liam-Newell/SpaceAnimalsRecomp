@@ -46,6 +46,18 @@ namespace menu {
 void manette(uint32_t, int32_t, int32_t) {}
 bool masquer(bool) { return false; }
 bool ouvert() { return false; }
+struct Vue {
+    Annonce quoi;
+    int joueur;
+    std::string manette;
+};
+std::vector<Vue> g_annonces;   // annonces à l'écran demandées par input.cpp
+void annonce(Annonce quoi, int joueur, const std::string& manette) { g_annonces.push_back({quoi, joueur, manette}); }
+bool annonce_vue(Annonce quoi, int joueur, const char* manette) {
+    for (const Vue& v : g_annonces)
+        if (v.quoi == quoi && v.joueur == joueur && v.manette == manette) return true;
+    return false;
+}
 }  // namespace menu
 // noyau : une mémoire partagée en mémoire ordinaire, des événements comptés
 struct Faux : KObject {
@@ -304,6 +316,45 @@ int main() {
     uint32_t choisi;
     memcpy(&choisi, info + 4, 4);
     verifier(info[0] == 2 && choisi == 0 && ctx.x[0] == 0, "ShowControllerSupport : 2 joueurs (au plus 2), No1, succès");
+
+    // ---- menu en jeu (page Joueurs), annonces, voyants
+    verifier(menu::annonce_vue(menu::AN_REJOINT, 1, "manette B") && menu::annonce_vue(menu::AN_PARTI, 1, "manette B"),
+             "annonces : B rejoint comme joueur 2, puis le quitte (DisconnectNpad)");
+    std::vector<std::string> j = menu::hote::joueurs();
+    verifier(j.size() == 4 && j[0] == "manette A" && j[1] == "manette B" && j[2] == "manette C" && j[3].empty(),
+             "page Joueurs : la manette de chaque joueur");
+    menu::hote::joueurs_echanger(0, 1);
+    lire();
+    verifier(A.voyant == 1 && B.voyant == 0, "page Joueurs : échange 1-2, les voyants suivent");
+    menu::hote::joueurs_echanger(0, 1);
+    lire();
+    g_reglages.local_players = 2;   // baissé depuis le menu : le joueur 3 rend sa manette
+    lire();
+    verifier(!present(2) && C.voyant == -1 && menu::annonce_vue(menu::AN_PARTI, 2, "manette C"),
+             "local_players baissé à 2 : C quitte le joueur 3, voyant éteint");
+    g_reglages.local_players = 4;
+    lire();
+
+    // ---- joueurs choisis dans le launcher (RECOMP_PLAYERS) : pris sans appui ; les autres rejoignent après eux
+    for (int k = 0; k < HOST_MAX_PLAYERS; k++) menu::hote::joueur_liberer(k);
+    lire();
+    j = menu::hote::joueurs();
+    verifier(j[0].empty() && j[1].empty() && !present(1), "Tout rendre : plus aucun joueur n'a de manette");
+#ifdef _WIN32
+    _putenv("RECOMP_PLAYERS=manette C#0|manette A#0");
+#else
+    setenv("RECOMP_PLAYERS", "manette C#0|manette A#0", 1);
+#endif
+    g_reserves_fin = 0;   // (relu comme au démarrage du jeu)
+    lire();
+    j = menu::hote::joueurs();
+    verifier(j[0] == "manette C" && j[1] == "manette A" && j[2].empty() && C.voyant == 0 && A.voyant == 1,
+             "launcher : C joueur 1, A joueur 2, sans appui");
+    B.boutons[SUD] = true;
+    lire();
+    verifier(menu::hote::joueurs()[2] == "manette B", "B appuie : rejoint comme joueur 3, après ceux du launcher");
+    B.boutons[SUD] = false;
+    lire();
 
     // local_players = 1 : toutes les manettes au joueur 1, comme avant
     g_reglages.local_players = 1;

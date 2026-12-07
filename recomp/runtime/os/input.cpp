@@ -45,6 +45,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -113,6 +114,7 @@ bool (*RumbleGamepad)(Gamepad*, uint16_t, uint16_t, uint32_t);
 const char* (*GetGamepadName)(Gamepad*);
 int (*GetGamepadType)(Gamepad*);
 bool (*SetGamepadPlayerIndex)(Gamepad*, int);   // facultative : voyant du joueur (PlayStation, Pro de la Switch)
+const char* (*GetGamepadPath)(Gamepad*);         // facultative : chemin du périphérique (joueurs choisis dans le launcher)
 void (*Free)(void*);
 }  // namespace sdl
 
@@ -120,6 +122,7 @@ struct Pad {
     sdl::Gamepad* g = nullptr;
     sdl::JoystickID id = 0;
     std::string nom;
+    std::string ident;   // même manette pour le launcher et le jeu (identite) : chemin du périphérique, sinon nom#n
     int type = 0;
     uint16_t vib[2] = {0, 0};   // dernière vibration envoyée (bande basse, bande haute)
     uint64_t t_vib = 0;
@@ -206,6 +209,7 @@ bool charger_sdl() {
     if (!ok) return false;
     sdl::SetGamepadPlayerIndex =
         reinterpret_cast<decltype(sdl::SetGamepadPlayerIndex)>((void*)GetProcAddress(m, "SDL_SetGamepadPlayerIndex"));
+    sdl::GetGamepadPath = reinterpret_cast<decltype(sdl::GetGamepadPath)>((void*)GetProcAddress(m, "SDL_GetGamepadPath"));
     const int v = sdl::GetVersion();
     if (v / 1000000 != 3) {
         HLOG("input", "SDL3.dll: unexpected version %d, skipped", v);
@@ -289,6 +293,16 @@ void suivre_pads() {
         const char* nom = sdl::GetGamepadName(p.g);
         p.nom = nom ? nom : "?";
         p.type = sdl::GetGamepadType(p.g);
+        // identité partagée avec le launcher (launcher/manette.cpp, même règle) : le chemin du périphérique, sinon le nom
+        // et son rang parmi les manettes de ce nom sans chemin
+        const char* chemin = sdl::GetGamepadPath ? sdl::GetGamepadPath(p.g) : nullptr;
+        if (chemin && *chemin) {
+            p.ident = chemin;
+        } else {
+            int rang = 0;
+            for (const Pad& o : g_pads) rang += o.nom == p.nom && o.ident.rfind(o.nom + "#", 0) == 0;
+            p.ident = p.nom + "#" + std::to_string(rang);
+        }
         const bool vib = sdl::RumbleGamepad(p.g, 0, 0, 0);
         HLOG("input", "controller connected: %s (type %s, rumble %s)", p.nom.c_str(),
              p.type >= 0 && p.type < (int)(sizeof sdl::kTypes / sizeof *sdl::kTypes) ? sdl::kTypes[p.type] : "?",
@@ -629,6 +643,7 @@ constexpr uint64_t MIROIR_MS = 50;
 
 struct Source {           // une manette lue à ce tour
     std::string cle;      // « sdl:<id> » ou « xinput:<n> » : stable tant qu'elle reste branchée
+    std::string ident;    // identité partagée avec le launcher (Pad::ident ; vide en XInput)
     std::string nom;
     HostPad etat;         // boutons (réglages pad_… appliqués) et sticks ; vide sans le focus
     uint32_t brut = 0;    // entrées par position (un bit par Settings::P_*), pour le menu en jeu
@@ -642,15 +657,57 @@ struct Place {             // un joueur tenu par une manette (cle vide : libre)
 struct Appui {             // dernier appui d'une manette
     uint64_t boutons = 0, appuyes = 0, t = 0;
     bool attente = false;  // appui d'une manette sans joueur, à examiner MIROIR_MS plus tard
+    int voyant = -1;       // joueur montré par le voyant de la manette (-1 : aucun)
 };
 
-std::mutex g_places_lk;    // g_places, g_partis et g_joueurs : lus aussi par les fils du jeu (svc_hid.cpp)
+std::mutex g_places_lk;    // g_places, g_partis et g_joueurs : lus aussi par les fils du jeu (svc_hid.cpp) et le menu
 Place g_places[HOST_MAX_PLAYERS];
-std::vector<std::string> g_partis;   // manettes renvoyées par le jeu (DisconnectNpad) : rejoignent une fois relâchées
+// manettes renvoyées (DisconnectNpad du jeu, menu en jeu) : rejoignent à un nouvel appui, une fois relâchées
+std::vector<std::string> g_partis;
 std::map<std::string, Appui> g_appuis;
 HostPad g_joueurs[HOST_MAX_PLAYERS];   // état des joueurs 2 à 4 (le joueur 1 est rendu par host_poll_input)
+std::vector<std::string> g_vues;       // manettes du tour précédent (annonce d'une manette branchée)
+std::atomic<int> g_nb_manettes{0};     // manettes branchées (menu en jeu)
+// Joueurs choisis dans le launcher avant la partie (RECOMP_PLAYERS : une identité de manette par joueur, séparées par
+// « | », vide : joueur libre ; launcher/manette.cpp) : chaque manette prend son joueur dès qu'elle est vue, sans appui.
+// Gardés RESERVE_MS après la première lecture (le temps que SDL voie toutes les manettes), puis oubliés.
+constexpr uint64_t RESERVE_MS = 3000;
+std::string g_reserves[HOST_MAX_PLAYERS];
+uint64_t g_reserves_fin = 0;
 
 int nb_joueurs() { return std::clamp(settings().local_players, 1, HOST_MAX_PLAYERS); }
+
+void reserves_lire(uint64_t t) {
+    g_reserves_fin = t + RESERVE_MS;
+    const char* e = getenv("RECOMP_PLAYERS");
+    if (!e || !*e) return;
+    std::string v = e;
+    for (int i = 0; i < HOST_MAX_PLAYERS && !v.empty(); i++) {
+        const size_t k = v.find('|');
+        g_reserves[i] = v.substr(0, k);
+        v = k == std::string::npos ? std::string() : v.substr(k + 1);
+    }
+    for (int i = 0; i < HOST_MAX_PLAYERS; i++)
+        if (!g_reserves[i].empty()) HLOG("input", "player %d chosen in the launcher: %s", i + 1, g_reserves[i].c_str());
+}
+
+// Un joueur perd sa manette (g_places_lk tenu) : elle rejoint à son prochain appui, une fois relâchée
+void liberer(int j, const char* pourquoi) {
+    Place& pl = g_places[j];
+    if (pl.cle.empty()) return;
+    HLOG("input", "player %d left (%s): %s joins again on its next press", j + 1, pourquoi, pl.nom.c_str());
+    menu::annonce(menu::AN_PARTI, j, pl.nom);
+    g_partis.push_back(pl.cle);
+    pl = Place{};
+}
+void echanger(int a, int b, const char* qui) {
+    if (a < 0 || b < 0 || a >= HOST_MAX_PLAYERS || b >= HOST_MAX_PLAYERS || a == b) return;
+    std::swap(g_places[a], g_places[b]);
+    g_places[a].retenu = g_places[b].retenu = false;
+    HLOG("input", "players %d and %d swapped by %s: %s, %s", a + 1, b + 1, qui,
+         g_places[a].cle.empty() ? "no controller" : g_places[a].nom.c_str(),
+         g_places[b].cle.empty() ? "no controller" : g_places[b].nom.c_str());
+}
 
 int joueur_de(const std::string& cle) {
     if (nb_joueurs() == 1) return 0;
@@ -678,6 +735,7 @@ std::vector<Source> lire_sources(bool lire) {
         for (Pad& pd : g_pads) {
             Source s;
             s.cle = "sdl:" + std::to_string(pd.id);
+            s.ident = pd.ident;
             s.nom = pd.nom;
             s.g = pd.g;
             s.etat.xinput = true;
@@ -754,11 +812,15 @@ void repartir(const std::vector<Source>& src, HostPad& p1, uint64_t t) {
     };
     const int n = nb_joueurs();
     std::lock_guard<std::mutex> lk(g_places_lk);
+    g_nb_manettes = (int)src.size();
     for (HostPad& j : g_joueurs) j = HostPad{};
+    const bool premier = !g_reserves_fin;
+    if (premier) reserves_lire(t);
     if (n == 1) {
         for (const Source& s : src) ajouter(p1, s.etat);
         for (Place& pl : g_places) pl = Place{};
         g_appuis.clear();
+        g_vues.clear();
         return;
     }
     auto tenu = [&](const std::string& cle) {
@@ -781,7 +843,30 @@ void repartir(const std::vector<Source>& src, HostPad& p1, uint64_t t) {
         Place& pl = g_places[i];
         if (pl.cle.empty() || trouver(pl.cle)) continue;
         HLOG("input", "player %d left (%s disconnected)", i + 1, pl.nom.c_str());
+        menu::annonce(menu::AN_PARTI, i, pl.nom);
         pl = Place{};
+    }
+    // moins de joueurs (local_players baissé depuis le menu en jeu) : les joueurs en trop rendent leur manette
+    for (int i = n; i < HOST_MAX_PLAYERS; i++) liberer(i, "fewer local players");
+    // joueurs choisis dans le launcher : leur manette les prend dès qu'elle est vue
+    const bool reserves = t < g_reserves_fin;
+    for (int i = 0; i < HOST_MAX_PLAYERS; i++) {
+        std::string& r = g_reserves[i];
+        if (r.empty()) continue;
+        if (!reserves || i >= n || !g_places[i].cle.empty()) {
+            if (!reserves) HLOG("input", "player %d chosen in the launcher: controller not found, player left free", i + 1);
+            r.clear();
+            continue;
+        }
+        for (const Source& s : src)
+            if (s.ident == r && !tenu(s.cle)) {
+                g_places[i] = Place{s.cle, s.nom, false};
+                HLOG("input", "player %d: %s (chosen in the launcher)", i + 1, s.nom.c_str());
+                menu::annonce(menu::AN_REJOINT, i, s.nom);
+                g_appuis[s.cle].attente = false;
+                r.clear();
+                break;
+            }
     }
     // manettes renvoyées par le jeu : rejoignent de nouveau une fois tous leurs boutons relâchés
     g_partis.erase(std::remove_if(g_partis.begin(), g_partis.end(),
@@ -806,8 +891,8 @@ void repartir(const std::vector<Source>& src, HostPad& p1, uint64_t t) {
         if (!a.attente || t - a.t < MIROIR_MS) continue;
         a.attente = false;
         if (tenu(s.cle) || std::find(g_partis.begin(), g_partis.end(), s.cle) != g_partis.end()) continue;
-        int libre = 0;
-        while (libre < n && !g_places[libre].cle.empty()) libre++;
+        int libre = 0;   // (un joueur choisi dans le launcher attend sa manette)
+        while (libre < n && (!g_places[libre].cle.empty() || !g_reserves[libre].empty())) libre++;
         if (libre == n) continue;
         if (const Place* o = copie_de(a)) {
             HLOG("input", "%s pressed with %s: the same controller twice (Steam Input?), not a new player",
@@ -816,8 +901,24 @@ void repartir(const std::vector<Source>& src, HostPad& p1, uint64_t t) {
         }
         g_places[libre] = Place{s.cle, s.nom, libre > 0};
         HLOG("input", "player %d: %s", libre + 1, s.nom.c_str());
-        voyant(s.g, libre);
+        // annonce à l'écran : un joueur 2 à 4, ou le joueur 1 quand d'autres manettes sont branchées (seul, rien à dire)
+        if (libre > 0 || src.size() > 1) menu::annonce(menu::AN_REJOINT, libre, s.nom);
     }
+    // voyants : le numéro de son joueur sur chaque manette, éteint sans joueur ; une manette branchée pendant la partie
+    // est annoncée quand un joueur peut encore la prendre
+    bool place_libre = false, quelquun = false;
+    for (int i = 0; i < n; i++) (g_places[i].cle.empty() ? place_libre : quelquun) = true;
+    for (const Source& s : src) {
+        Appui& a = g_appuis[s.cle];
+        int j = -1;
+        for (int i = 0; i < n; i++)
+            if (g_places[i].cle == s.cle) j = i;
+        if (j != a.voyant) voyant(s.g, j), a.voyant = j;
+        if (!premier && j < 0 && place_libre && quelquun && std::find(g_vues.begin(), g_vues.end(), s.cle) == g_vues.end())
+            menu::annonce(menu::AN_BRANCHEE, -1, s.nom);
+    }
+    g_vues.clear();
+    for (const Source& s : src) g_vues.push_back(s.cle);
     if (g_places[0].cle.empty())   // joueur 1 sans manette : toutes les manettes sans joueur le pilotent
         for (const Source& s : src)
             if (!tenu(s.cle)) ajouter(p1, s.etat);
@@ -854,22 +955,35 @@ int host_players_connected() {
 void host_player_leave(int player) {
     if (player < 1 || player >= HOST_MAX_PLAYERS) return;
     std::lock_guard<std::mutex> lk(g_places_lk);
-    Place& pl = g_places[player];
-    if (pl.cle.empty()) return;
-    HLOG("input", "player %d left (the game disconnected it): %s joins again on its next press", player + 1,
-         pl.nom.c_str());
-    g_partis.push_back(pl.cle);
-    pl = Place{};
+    liberer(player, "the game disconnected it");
 }
 
 void host_player_swap(int a, int b) {
-    if (a < 0 || b < 0 || a >= HOST_MAX_PLAYERS || b >= HOST_MAX_PLAYERS || a == b) return;
     std::lock_guard<std::mutex> lk(g_places_lk);
-    std::swap(g_places[a], g_places[b]);
-    HLOG("input", "players %d and %d swapped by the game: %s, %s", a + 1, b + 1,
-         g_places[a].cle.empty() ? "no controller" : g_places[a].nom.c_str(),
-         g_places[b].cle.empty() ? "no controller" : g_places[b].nom.c_str());
+    echanger(a, b, "the game");
 }
+
+// ---- joueurs pour le menu en jeu (menu.h, espace hote) : page Joueurs
+namespace menu {
+namespace hote {
+std::vector<std::string> joueurs() {
+    std::lock_guard<std::mutex> lk(g_places_lk);
+    std::vector<std::string> v;
+    for (int i = 0; i < nb_joueurs(); i++) v.push_back(g_places[i].nom);
+    return v;
+}
+int manettes() { return g_nb_manettes.load(); }
+void joueur_liberer(int j) {
+    if (j < 0 || j >= HOST_MAX_PLAYERS) return;
+    std::lock_guard<std::mutex> lk(g_places_lk);
+    liberer(j, "released from the in-game menu");
+}
+void joueurs_echanger(int a, int b) {
+    std::lock_guard<std::mutex> lk(g_places_lk);
+    echanger(a, b, "the in-game menu");
+}
+}  // namespace hote
+}  // namespace menu
 
 HostPad host_poll_input() {
     std::call_once(g_once, init);

@@ -4137,6 +4137,21 @@ son jeu.
   `input.cpp` et `svc_hid.cpp` tels quels, avec de fausses manettes SDL et des bouchons du noyau : rejoindre, appui
   retenu, doubles, vibrations, DisconnectNpad, échange, débranchement, clavier/souris et manette ensemble au joueur 1,
   Npad No2 dans la mémoire partagée, applet « manettes », `local_players = 1`.
-- **Pas encore vu dans le jeu** (pas de copie du jeu sur la machine qui l'a écrit) : les styles acceptés par les modes
-  co-op, et si le jeu passe par cet export pour ShowControllerSupport. `RECOMP_INPUT_LOG=1` et les lignes `hid`
-  (`SetSupportedNpadStyleSet`, `command N accepted`, `controller applet`) le diront.
+- **Vu dans le jeu** (copie v131072, deux manettes Xbox One, 2026-12-07) : le co-op à 2 joueurs démarre et se joue en
+  écran partagé. Le joueur 2 est accepté comme manette Pro (FullKey), et le jeu passe par cet export pour
+  ShowControllerSupport (`controller applet …, 2 to 2 players: 2`) : l'écran « Nombre de joueurs » avance.
+- **Joueurs montrés et choisis** (demandé après le premier essai : les joueurs n'avaient aucun retour) :
+  - Dans le jeu (`menu.cpp`) : un court message en bas à gauche quand un joueur rejoint ou part, et quand une manette
+    sans joueur est branchée (`menu::annonce`, appelée par `input.cpp` sous `g_places_lk`). F1 › Contrôles a
+    « Joueurs en local » (vaut tout de suite : `repartir` libère les joueurs au-delà du nouveau nombre) et une page
+    « Joueurs et manettes » : Gauche/Droite échange deux joueurs, Entrée rend une manette (elle rejoint à son prochain
+    appui), « Tout rendre » laisse les joueurs appuyer de nouveau dans l'ordre voulu. Les voyants des manettes suivent
+    leur joueur à chaque image.
+  - Dans le launcher (`manette.cpp`, `dessin.cpp`) : la même règle pour rejoindre tant que le launcher lit les manettes,
+    la carte JOUEURS de l'accueil, et un onglet Joueurs sur la page Contrôles (nombre, échange, rendre). L'appui qui fait
+    rejoindre les joueurs 2 à 4 ne mène pas le launcher.
+  - Du launcher au jeu : `RECOMP_PLAYERS` donne une identité de manette par joueur, séparées par `|`. L'identité est
+    `SDL_GetGamepadPath`, ou le nom et son rang parmi les manettes de ce nom quand SDL ne donne pas de chemin ; le
+    launcher et le jeu la calculent de la même façon. Le jeu donne à chacune de ces manettes son joueur dès que SDL la
+    voit, sans appui, pendant les 3 premières secondes (`RESERVE_MS`) ; un joueur dont la manette n'est pas trouvée est
+    ensuite laissé libre.

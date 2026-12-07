@@ -113,7 +113,13 @@ enum Zone : int {
     Z_TOUCHE0, Z_TOUCHE_FIN = Z_TOUCHE0 + NB_TOUCHES - 1,     // page Contrôles : une case par touche
     Z_ONGLET_SOURIS, Z_SOURIS_G, Z_SOURIS_D, Z_SOURIS_VIT_G, Z_SOURIS_VIT_D,   // onglet Souris : mode souris, vitesse
     Z_SOURIS_B0, Z_SOURIS_B_FIN = Z_SOURIS_B0 + 2 * NB_BOUTONS_SOURIS - 1,  // ‹ › du bouton de chaque bouton de la souris
+    // onglet Joueurs (co-op local) : joueurs en local, « tout rendre », carte des joueurs de l'accueil ; par joueur : sa
+    // ligne (rendre sa manette), ‹ › (échanger avec le joueur d'avant, d'après)
+    Z_ONGLET_JOUEURS, Z_JOUEURS_G, Z_JOUEURS_D, Z_JOUEURS_RENDRE, Z_ACCUEIL_JOUEURS,
+    Z_JOUEUR0, Z_JOUEUR_FIN = Z_JOUEUR0 + 3, Z_JOUEURG0, Z_JOUEURG_FIN = Z_JOUEURG0 + 3, Z_JOUEURD0,
+    Z_JOUEURD_FIN = Z_JOUEURD0 + 3,
 };
+constexpr int NB_JOUEURS = 4;   // co-op local : joueurs au plus (local_players, comme le jeu : runtime/os/gfx.h)
 
 // tâche en cours, lancée par le launcher (même protocole de lignes « @… »)
 enum class Tache { Construction, Shaders, MiseAJour, Deplacement };
@@ -165,6 +171,7 @@ struct ReglagesJeu {   // recomp.ini du jeu
     bool souris = false;
     int souris_vitesse = 100;
     int souris_boutons[NB_BOUTONS_SOURIS] = {K_R, K_ZR, K_RSTICK, -1, -1, -1, -1};
+    int joueurs = 4;   // co-op local : joueurs en local, 1 à 4 (local_players ; 1 : toutes les manettes au joueur 1)
 };
 
 // Manettes vues par le launcher (manette.cpp, SDL3 : onglet Manette de la page Contrôles)
@@ -176,6 +183,9 @@ struct EtatManettes {
     int type = -1;           // de la première : SDL_GamepadType (5 PS4, 6 PS5, 7 Pro, 8 et 9 Joy-Con seul, 10 paire…)
     uint32_t appuyees = 0;   // entrées appuyées sur toutes les manettes (un bit par EntreePad)
     float axes[4] = {};      // sticks de la première manette, de −1 à 1 : gauche x, y (vers le bas), droit x, y
+    // co-op local : manette de chaque joueur (vide : libre), manettes branchées sans joueur
+    std::wstring joueurs[NB_JOUEURS];
+    int sans_joueur = 0;
 };
 
 // Carte graphique vue par Vulkan (lanceur.cpp, cartes_lister), comme le jeu la voit
@@ -219,7 +229,7 @@ struct App {
     Page page = Page::Aucune;
     int capture = -1;   // page Contrôles : action dont on attend la nouvelle touche ; -1 : aucune
     unsigned capture_mod = 0;   // touche modificatrice appuyée pendant l'attente (donnée seule si relâchée seule)
-    int onglet_controles = 0;      // page Contrôles : onglet 0 Clavier, 1 Manette, 2 Souris
+    int onglet_controles = 0;      // page Contrôles : onglet 0 Clavier, 1 Manette, 2 Souris, 3 Joueurs
     int capture_pad = -1;          // onglet Manette : bouton de la Switch qui attend un appui sur la manette ; -1 : aucun
     uint32_t pad_tenues = 0;       // entrées déjà appuyées quand l'attente a commencé (ne comptent qu'une fois relâchées)
     bool pad_nav = false;          // sélection menée par la manette (zone_survol) : cadre dessiné, souris ignorée
@@ -315,6 +325,12 @@ void manettes_lire();                 // une fois par image hors partie : SDL3 s
 void manettes_fermer();               // rend les manettes et SDL (onglet quitté, jeu lancé)
 const EtatManettes& manettes();       // dernier état lu
 std::wstring nom_entree(int entree, int famille);   // « B / ○ » (famille 0), « ○ » (PlayStation)…
+// Co-op local, avant la partie : une manette rejoint à son premier appui comme le plus petit joueur libre, comme dans le
+// jeu ; le jeu reprend ces joueurs (RECOMP_PLAYERS, joueurs_env). Rendre la manette d'un joueur (-1 : tous), échanger
+// les manettes de deux joueurs.
+void joueurs_liberer(int joueur);
+void joueurs_echanger(int a, int b);
+std::wstring joueurs_env();   // identités des manettes des joueurs, séparées par « | » ; vide : aucun joueur choisi
 void jlog(const wchar_t* fmt, ...);   // une ligne horodatée dans lanceur.log (en anglais)
 
 }  // namespace lz

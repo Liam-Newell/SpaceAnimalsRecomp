@@ -543,7 +543,7 @@ class Verif:
         if code or "tout passe" not in sortie:
             raise Echec("essai_coop.py :\n" + fin(sortie, 30))
         return (f"{len(re.findall(r'^ok ', sortie, re.M))} scénarios : rejoindre, doubles, vibrations, départ, échange, "
-                "Npad No2, applet « manettes »")
+                "Npad No2, applet « manettes », page Joueurs, annonces, joueurs du launcher")
 
     def depot(self):
         out = os.path.join(self.t, "depot")

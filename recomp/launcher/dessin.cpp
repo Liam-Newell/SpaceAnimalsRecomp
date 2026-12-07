@@ -966,23 +966,23 @@ std::wstring nom_touche_seule(UINT sc) {
 
 // ---- page Contrôles : onglets CLAVIER · MANETTE · SOURIS, à droite du titre (soulignés comme FR · EN)
 void onglets_controles() {
-    float x = PX0 + 200;
+    float x = PX0 + 190;
     const float y = PY0 + 20;
-    static const int ids[3] = {Z_ONGLET_CLAVIER, Z_ONGLET_MANETTE, Z_ONGLET_SOURIS};
-    static const char* const noms[3] = {"ong_clavier", "ong_manette", "ong_souris"};
+    static const int ids[4] = {Z_ONGLET_CLAVIER, Z_ONGLET_MANETTE, Z_ONGLET_SOURIS, Z_ONGLET_JOUEURS};
+    static const char* const noms[4] = {"ong_clavier", "ong_manette", "ong_souris", "ong_joueurs"};
 #ifdef _WIN32
-    const int nb = 3;
+    static const int montres[] = {0, 1, 2, 3};
 #else
-    const int nb = 2;   // mode souris : Windows seulement pour l'instant (runtime/os/settings.cpp, mouse_keyboard)
+    static const int montres[] = {0, 1, 3};   // mode souris : Windows seulement pour l'instant (runtime/os/settings.cpp)
 #endif
-    for (int k = 0; k < nb; k++) {
+    for (int k : montres) {
         const int id = ids[k];
         const bool ouvert = k == g.onglet_controles;
         const float w = texte(T(noms[k]), F_PETIT, x, y, ouvert ? VERT : survol(id) ? BLANC : GRIS, 1.f, 2.f);
         if (ouvert) ligne(x, y + 17, x + w - 2, y + 17, VERT, 1.f, 1.f);
         zone(D2D1::RectF(x - 6, y - 5, x + w + 6, y + 21), id);
         g_onglets.push_back({id, ouvert});
-        x += w + 26;
+        x += w + 20;
     }
 }
 
@@ -1510,6 +1510,84 @@ void page_souris() {
     texte_lignes(T("sou_note"), F_PETIT, PX0 + 24, PY1 - 70, PX1 - PX0 - 48, GRIS);
 }
 
+// ---- onglet Joueurs : co-op local avant la partie. Comme dans le jeu (runtime/os/input.cpp), une manette rejoint à son
+// premier appui comme le plus petit joueur libre ; le jeu reprend ces joueurs (manette.cpp, joueurs_env). Une ligne par
+// joueur : sa manette ; ‹ › l'échangent avec le joueur d'avant ou d'après, un clic sur la ligne la rend.
+void page_joueurs() {
+    const EtatManettes& e = manettes();
+    const int nj = std::clamp(g.reglages.joueurs, 1, NB_JOUEURS);
+    float y = PY0 + 60;
+    libelle(y, "jou_nb", "jou_nb_aide");
+    wchar_t v[96];
+    swprintf(v, 96, L"%d", nj);
+    selecteur(y, nj == 1 ? T("jou_un") : v, Z_JOUEURS_G, Z_JOUEURS_D);
+    y += 54;
+    if (nj == 1) {
+        texte_lignes(T("jou_note_un"), F_PETIT, PX0 + 24, y, PX1 - PX0 - 48, GRIS);
+        return;
+    }
+    const float x0 = PX0 + 24, x1 = PX1 - 24, h = 46, badge = 58, fleches = 76;
+    for (int j = 0; j < nj; j++, y += h + 8) {
+        const bool tenu = !e.joueurs[j].empty();
+        const int zl = Z_JOUEUR0 + j, zg = Z_JOUEURG0 + j, zd = Z_JOUEURD0 + j;
+        const bool sv = survol(zl) || survol(zg) || survol(zd);
+        rect(x0, y, x1, y + h, tenu ? VERT : NOIR, tenu ? 0.06f : 0.55f);
+        cadre(x0, y, x1, y + h, tenu ? VERT : GRIS, sv ? 0.85f : tenu ? 0.4f : 0.25f);
+        rect(x0, y, x0 + badge, y + h, tenu ? VERT : GRIS, tenu ? 0.9f : 0.22f);
+        swprintf(v, 96, L"P%d", j + 1);
+        texte(v, F_BOUTON, x0 + badge / 2, y + 10, tenu ? 0x04140A : TEXTE, 1.f, 1.f, 1);
+        swprintf(v, 96, T("jou_joueur"), j + 1);
+        texte(v, F_PETIT, x0 + badge + 14, y + 5, tenu ? VERT : GRIS, 1.f, 2.f);
+        const std::wstring nom = tenu ? e.joueurs[j] : j == 0 ? T("jou_clavier") : T("jou_libre");
+        texte(nom, F_CORPS, x0 + badge + 14, y + 23, tenu ? BLANC : j == 0 ? TEXTE : AMBRE, 1.f, 0.f, 0,
+              x1 - x0 - badge - 14 - fleches - 8);
+        // ‹ › : échanger avec le joueur d'avant, d'après (rien à échanger aux bouts)
+        const bool g_ok = j > 0, d_ok = j < nj - 1;
+        texte(L"‹", F_VALEUR, x1 - fleches + 18, y + 10, !g_ok ? GRIS : survol(zg) ? BLANC : VERT, g_ok ? 1.f : 0.35f, 0.f, 1);
+        texte(L"›", F_VALEUR, x1 - 20, y + 10, !d_ok ? GRIS : survol(zd) ? BLANC : VERT, d_ok ? 1.f : 0.35f, 0.f, 1);
+        zone(D2D1::RectF(x1 - fleches, y, x1 - fleches / 2, y + h), zg);
+        zone(D2D1::RectF(x1 - fleches / 2, y, x1, y + h), zd);
+        zone(D2D1::RectF(x0, y, x1 - fleches, y + h), zl);
+        g_sels.push_back({zg, zd, zl});
+    }
+    bouton_contour(PX0 + 24, y + 2, PX0 + 170, y + 26, T("jou_rendre"), Z_JOUEURS_RENDRE);
+    texte_lignes(T(e.sdl ? "jou_note" : "jou_sans_sdl"), F_PETIT, PX0 + 24, y + 38, PX1 - PX0 - 48, GRIS);
+}
+
+// ---- accueil : les joueurs du co-op local (manettes branchées, joueurs 2 à 4 possibles), en bas à droite ; un clic
+// ouvre l'onglet Joueurs
+void carte_joueurs() {
+    const EtatManettes& e = manettes();
+    const int nj = std::clamp(g.reglages.joueurs, 1, NB_JOUEURS);
+    if (g.page != Page::Aucune || g.jeu_lance || !e.sdl || e.nb == 0 || nj == 1) return;
+    int tenus = 0;
+    for (int j = 0; j < nj; j++) tenus += !e.joueurs[j].empty();
+    const int lignes = tenus + (e.sans_joueur > 0);
+    const float x0 = 686, x1 = 958, lh = 22, y1 = 550, y0 = y1 - 36 - lignes * lh;
+    const bool sv = survol(Z_ACCUEIL_JOUEURS);
+    rect(x0, y0, x1, y1, NOIR, 0.62f);
+    cadre(x0, y0, x1, y1, VERT, sv ? 0.85f : 0.3f);
+    equerres(x0 - 1, y0 - 1, x1 + 1, y1 + 1, 10, VERT, 0.8f, 1.5f);
+    zone(D2D1::RectF(x0, y0, x1, y1), Z_ACCUEIL_JOUEURS);
+    texte(T("jou_accueil"), F_PETIT, x0 + 14, y0 + 10, VERT, 1.f, 2.5f);
+    wchar_t b[128];
+    swprintf(b, 128, L"%d / %d", tenus, nj);
+    texte(b, F_PETIT, x1 - 14, y0 + 10, sv ? BLANC : VERT_PALE, 1.f, 1.f, 2);
+    float y = y0 + 32;
+    for (int j = 0; j < nj; j++) {
+        if (e.joueurs[j].empty()) continue;
+        rect(x0 + 14, y + 1, x0 + 42, y + 18, VERT, 0.9f);
+        swprintf(b, 128, L"P%d", j + 1);
+        texte(b, F_PETIT, x0 + 28, y + 2, 0x04140A, 1.f, 0.5f, 1);
+        texte(e.joueurs[j], F_CORPS, x0 + 52, y, BLANC, 1.f, 0.f, 0, x1 - x0 - 66);
+        y += lh;
+    }
+    if (e.sans_joueur > 0) {
+        swprintf(b, 128, T("jou_accueil_libre"), e.sans_joueur);
+        texte(b, F_PETIT, x0 + 14, y + 2, AMBRE, 1.f, 0.f, 0, x1 - x0 - 28);
+    }
+}
+
 void page_controles() {
     panneau(T("ctl_titre"));
     onglets_controles();
@@ -1519,6 +1597,10 @@ void page_controles() {
     }
     if (g.onglet_controles == 2) {
         page_souris();
+        return;
+    }
+    if (g.onglet_controles == 3) {
+        page_joueurs();
         return;
     }
     float y = PY0 + 54;
@@ -1920,6 +2002,7 @@ void dessin_image() {
     bouton_principal(t);
     menu();   // plein écran / fenêtré : page Graphismes (plus de bascule sur l'accueil depuis le 2026-11-12)
     bloc_copie();
+    carte_joueurs();
     if (g.page == Page::Reglages) page_reglages();
     else if (g.page == Page::Controles) page_controles();
     else if (g.page == Page::Construction) page_construction(t);

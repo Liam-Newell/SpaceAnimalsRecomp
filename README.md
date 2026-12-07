@@ -234,6 +234,12 @@ button before choosing the number of players in the game. If one controller show
 DS4Windows), the copy doesn't join. `local_players = 1` in `recomp\build\full\recomp.ini` makes every controller drive
 player 1 again (or `2` or `3` to cap the players).
 
+You can also pick the players before the game starts: in the launcher, each controller joins the same way, and the
+**PLAYERS** card on the home screen shows who is who. **Controls › Players** sets the number of local players, swaps
+two players (‹ ›), or releases a controller so it can join again as another player. The game keeps these players. In
+the game, a short message at the bottom of the picture says when a player joins or leaves, or when a controller is
+plugged in. **F1 › Controls › Players and controllers** does the same as the launcher's Players tab.
+
 | Switch | Keyboard | Xbox controller |
 |---|---|---|
 | A | C or Enter | B |

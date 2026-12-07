@@ -683,6 +683,10 @@ void reglages_lire() {
         else if (k == "fsr4_library") g.reglages.fsr4_lib = wide(v);
         else if (k == "volumetric_fog") g.reglages.brouillard = !(v == "false" || v == "0" || v == "off" || v == "non");
         else if (k == "mouse_keyboard") lire_bool(v, &g.reglages.souris);
+        else if (k == "local_players") {
+            long n;
+            if (lire_entier(v, &n) && n >= 1 && n <= NB_JOUEURS) g.reglages.joueurs = (int)n;
+        }
         else if (k == "mouse_speed") {
             long n;
             if (lire_entier(v, &n)) g.reglages.souris_vitesse = (int)std::clamp<long>(n, 10, 1000);
@@ -733,6 +737,7 @@ void reglages_ecrire() {
         {"language", g.reglages.langue},
         {"vibration", std::to_string(g.reglages.vibration)},
         {"mouse_keyboard", g.reglages.souris ? "true" : "false"},
+        {"local_players", std::to_string(g.reglages.joueurs)},
     };
 #ifndef _WIN32
     cles.push_back({"volumetric_fog", g.reglages.brouillard ? "true" : "false"});   // page Graphismes (Linux)
@@ -1544,6 +1549,10 @@ void lancer_jeu() {
     if (!g.copie.empty() && existe(g.copie)) SetEnvironmentVariableW(L"RECOMP_NUP", g.copie.c_str());
     // menu en jeu (F1) : il écrit le volume changé pendant la partie dans lanceur.ini (runtime/os/settings.cpp)
     SetEnvironmentVariableW(L"RECOMP_LANCEUR_INI", g.ini.c_str());
+    // co-op local : les joueurs choisis ici (onglet Joueurs, accueil) ; le jeu donne à chaque manette son joueur dès
+    // qu'il la voit (runtime/os/input.cpp, RECOMP_PLAYERS)
+    const std::wstring joueurs = joueurs_env();
+    SetEnvironmentVariableW(L"RECOMP_PLAYERS", joueurs.empty() ? nullptr : joueurs.c_str());
     // environnement : celui du launcher, plus le volume choisi
     std::vector<wchar_t> env;
     if (g.volume != 100) {
@@ -1566,8 +1575,9 @@ void lancer_jeu() {
         jlog(L"game: cannot start (error %lu)", GetLastError());
         return;
     }
-    jlog(L"game started (pid %lu, volume %d %%, %dp, %d Hz, %ls, rumble %d %%)", pi.dwProcessId, g.volume,
-            g.reglages.resolution, g.reglages.hz, g.reglages.sans_bordure ? L"fullscreen" : L"windowed", g.reglages.vibration);
+    jlog(L"game started (pid %lu, volume %d %%, %dp, %d Hz, %ls, rumble %d %%, players chosen: %ls)", pi.dwProcessId, g.volume,
+            g.reglages.resolution, g.reglages.hz, g.reglages.sans_bordure ? L"fullscreen" : L"windowed", g.reglages.vibration,
+            joueurs.empty() ? L"none" : joueurs.c_str());
     CloseHandle(pi.hThread);
     g.jeu_lance = true;
     g.statut_jeu.clear();
@@ -1810,6 +1820,16 @@ void action(int z) {
         g.pad_tenues = manettes().appuyees;
         return;
     }
+    if (z >= Z_JOUEUR0 && z <= Z_JOUEUR_FIN) {   // onglet Joueurs : ce joueur rend sa manette
+        joueurs_liberer(z - Z_JOUEUR0);
+        return;
+    }
+    if ((z >= Z_JOUEURG0 && z <= Z_JOUEURG_FIN) || (z >= Z_JOUEURD0 && z <= Z_JOUEURD_FIN)) {   // ‹ › : échanger
+        const bool suiv = z >= Z_JOUEURD0;
+        const int j = z - (suiv ? Z_JOUEURD0 : Z_JOUEURG0), o = j + (suiv ? 1 : -1);
+        if (o >= 0 && o < g.reglages.joueurs) joueurs_echanger(j, o);
+        return;
+    }
     if ((z >= Z_PADG0 && z <= Z_PADG_FIN) || (z >= Z_PADD0 && z <= Z_PADD_FIN)) {
         // ‹ › : entrée libre précédente ou suivante (celles des autres boutons sont sautées, « Aucun » reste toujours
         // possible) : pas d'échange en cascade en faisant défiler ; pour échanger deux boutons, appuyer sur la manette
@@ -1829,6 +1849,14 @@ void action(int z) {
     case Z_ONGLET_CLAVIER: g.onglet_controles = 0; return;
     case Z_ONGLET_MANETTE: g.onglet_controles = 1; return;
     case Z_ONGLET_SOURIS: g.onglet_controles = 2; return;
+    case Z_ONGLET_JOUEURS: g.onglet_controles = 3; return;
+    case Z_ACCUEIL_JOUEURS: g.onglet_controles = 3; return basculer(Page::Controles);
+    case Z_JOUEURS_G:
+    case Z_JOUEURS_D:
+        cycler(g.reglages.joueurs, {1, 2, 3, 4}, z == Z_JOUEURS_D ? 1 : -1);
+        reglages_ecrire();
+        return;
+    case Z_JOUEURS_RENDRE: joueurs_liberer(-1); return;
     case Z_SOURIS_G:
     case Z_SOURIS_D: g.reglages.souris = !g.reglages.souris; reglages_ecrire(); return;
     case Z_SOURIS_VIT_G:
@@ -2479,6 +2507,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         else if (!wcscmp(p, L"controles")) g.page = Page::Controles;
         else if (!wcscmp(p, L"manette")) g.page = Page::Controles, g.onglet_controles = 1;
         else if (!wcscmp(p, L"souris")) g.page = Page::Controles, g.onglet_controles = 2;
+        else if (!wcscmp(p, L"joueurs")) g.page = Page::Controles, g.onglet_controles = 3;
         else if (!wcscmp(p, L"construction")) g.page = Page::Construction;
         else if (!wcscmp(p, L"graphismes")) g.page = Page::Graphismes;
     }
