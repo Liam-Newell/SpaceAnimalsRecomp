@@ -9,7 +9,10 @@
 //  * ce qui est abandonné (tampons de transit, anciennes textures) est détruit quelques présentations plus tard, quand
 //    le GPU a fini les soumissions qui s'en servaient ;
 //  * images de fenêtre en sRGB (le format que ce moteur choisit) : les couleurs du menu sont données en sRGB, le
-//    shader de fragments ci-dessous les passe en lumière linéaire, que l'image recode.
+//    shader de fragments ci-dessous les passe en lumière linéaire, que l'image recode ;
+//  * images de fenêtre en HDR10 (réglage hdr, 10 bits en PQ) : le shader kFragPq passe les couleurs sRGB en BT.2020,
+//    au blanc papier du réglage hdr_paper_white, codées en PQ (ST 2084), comme l'image HDR du jeu. Sans lui, le blanc
+//    du menu sortait à la luminosité maximale et en couleurs fausses (texte cyan).
 // Polices : Bahnschrift, celle du launcher (fournie avec Windows 10 et 11), sinon Segoe UI, sinon la police vectorielle
 // de Dear ImGui. RECOMP_MENU_FONT=<fichier .ttf> impose une police.
 #define VK_NO_PROTOTYPES
@@ -18,9 +21,11 @@
 #include "menu.h"
 #include "menu_ui.h"
 #include "menu_vk.h"
+#include "settings.h"
 
 #include "backends/imgui_impl_vulkan.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -128,6 +133,125 @@ const uint32_t kFragSrgb[] = {
     0x000100fd,0x00010038,
 };
 
+// Même shader pour les images HDR10 (A2B10G10R10 ou A2R10G10B10, espace ST 2084 : vk_render.cpp, create_swapchain) :
+// sRGB → linéaire → BT.2020 → PQ, le blanc à BLANC nits. BLANC est une constante de spécialisation (constant_id 0) ;
+// sa valeur par défaut est remplacée dans le SPIR-V par hdr_paper_white avant la création du module (pq_blanc), le
+// backend de Dear ImGui ne prenant pas d'informations de spécialisation. Compilé par
+//   glslang -V -x -o menu_pq.frag.u32 menu_pq.frag      (glslang 16.6.0)
+/*
+#version 450 core
+layout(location = 0) out vec4 fColor;
+layout(set=0, binding=0) uniform texture2D _Texture;
+layout(set=1, binding=0) uniform sampler _Sampler;
+layout(location = 0) in struct { vec4 Color; vec2 UV; } In;
+layout(constant_id = 0) const float BLANC = 203.0;
+void main()
+{
+    vec4 c = In.Color * texture(sampler2D(_Texture, _Sampler), In.UV.st);
+    vec3 lin = mix(c.rgb / 12.92, pow((c.rgb + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c.rgb));
+    const mat3 vers2020 = mat3(0.6274, 0.0691, 0.0164, 0.3293, 0.9195, 0.0880, 0.0433, 0.0114, 0.8956);
+    vec3 y = clamp(vers2020 * lin * (BLANC / 10000.0), 0.0, 1.0);
+    vec3 p = pow(y, vec3(0.1593017578125));
+    fColor = vec4(pow((0.8359375 + 18.8515625 * p) / (1.0 + 18.6875 * p), vec3(78.84375)), c.a);
+}
+*/
+uint32_t kFragPq[] = {
+    0x07230203,0x00010000,0x0008000b,0x00000075,0x00000000,0x00020011,0x00000001,0x0006000b,
+    0x00000001,0x4c534c47,0x6474732e,0x3035342e,0x00000000,0x0003000e,0x00000000,0x00000001,
+    0x0007000f,0x00000004,0x00000004,0x6e69616d,0x00000000,0x0000000d,0x0000005c,0x00030010,
+    0x00000004,0x00000007,0x00030003,0x00000002,0x000001c2,0x00040005,0x00000004,0x6e69616d,
+    0x00000000,0x00030005,0x00000009,0x00000063,0x00030005,0x0000000b,0x00000000,0x00050006,
+    0x0000000b,0x00000000,0x6f6c6f43,0x00000072,0x00040006,0x0000000b,0x00000001,0x00005655,
+    0x00030005,0x0000000d,0x00006e49,0x00050005,0x00000015,0x7865545f,0x65727574,0x00000000,
+    0x00050005,0x00000019,0x6d61535f,0x72656c70,0x00000000,0x00030005,0x00000025,0x006e696c,
+    0x00030005,0x0000003c,0x00000079,0x00040005,0x0000004d,0x4e414c42,0x00000043,0x00030005,
+    0x00000056,0x00000070,0x00040005,0x0000005c,0x6c6f4366,0x0000726f,0x00040047,0x0000000d,
+    0x0000001e,0x00000000,0x00040047,0x00000015,0x00000021,0x00000000,0x00040047,0x00000015,
+    0x00000022,0x00000000,0x00040047,0x00000019,0x00000021,0x00000000,0x00040047,0x00000019,
+    0x00000022,0x00000001,0x00040047,0x0000004d,0x00000001,0x00000000,0x00040047,0x0000005c,
+    0x0000001e,0x00000000,0x00020013,0x00000002,0x00030021,0x00000003,0x00000002,0x00030016,
+    0x00000006,0x00000020,0x00040017,0x00000007,0x00000006,0x00000004,0x00040020,0x00000008,
+    0x00000007,0x00000007,0x00040017,0x0000000a,0x00000006,0x00000002,0x0004001e,0x0000000b,
+    0x00000007,0x0000000a,0x00040020,0x0000000c,0x00000001,0x0000000b,0x0004003b,0x0000000c,
+    0x0000000d,0x00000001,0x00040015,0x0000000e,0x00000020,0x00000001,0x0004002b,0x0000000e,
+    0x0000000f,0x00000000,0x00040020,0x00000010,0x00000001,0x00000007,0x00090019,0x00000013,
+    0x00000006,0x00000001,0x00000000,0x00000000,0x00000000,0x00000001,0x00000000,0x00040020,
+    0x00000014,0x00000000,0x00000013,0x0004003b,0x00000014,0x00000015,0x00000000,0x0002001a,
+    0x00000017,0x00040020,0x00000018,0x00000000,0x00000017,0x0004003b,0x00000018,0x00000019,
+    0x00000000,0x0003001b,0x0000001b,0x00000013,0x0004002b,0x0000000e,0x0000001d,0x00000001,
+    0x00040020,0x0000001e,0x00000001,0x0000000a,0x00040017,0x00000023,0x00000006,0x00000003,
+    0x00040020,0x00000024,0x00000007,0x00000023,0x0004002b,0x00000006,0x00000028,0x414eb852,
+    0x0004002b,0x00000006,0x0000002d,0x3d6147ae,0x0004002b,0x00000006,0x00000030,0x3f870a3d,
+    0x0004002b,0x00000006,0x00000033,0x4019999a,0x0006002c,0x00000023,0x00000034,0x00000033,
+    0x00000033,0x00000033,0x0004002b,0x00000006,0x00000036,0x3d25aee6,0x0006002c,0x00000023,
+    0x00000037,0x00000036,0x00000036,0x00000036,0x00040018,0x0000003d,0x00000023,0x00000003,
+    0x0004002b,0x00000006,0x0000003e,0x3f209d49,0x0004002b,0x00000006,0x0000003f,0x3d8d844d,
+    0x0004002b,0x00000006,0x00000040,0x3c86594b,0x0006002c,0x00000023,0x00000041,0x0000003e,
+    0x0000003f,0x00000040,0x0004002b,0x00000006,0x00000042,0x3ea89a02,0x0004002b,0x00000006,
+    0x00000043,0x3f6b645a,0x0004002b,0x00000006,0x00000044,0x3db43958,0x0006002c,0x00000023,
+    0x00000045,0x00000042,0x00000043,0x00000044,0x0004002b,0x00000006,0x00000046,0x3d315b57,
+    0x0004002b,0x00000006,0x00000047,0x3c3ac711,0x0004002b,0x00000006,0x00000048,0x3f65460b,
+    0x0006002c,0x00000023,0x00000049,0x00000046,0x00000047,0x00000048,0x0006002c,0x0000003d,
+    0x0000004a,0x00000041,0x00000045,0x00000049,0x00040032,0x00000006,0x0000004d,0x434b0000,
+    0x0004002b,0x00000006,0x0000004e,0x461c4000,0x0004002b,0x00000006,0x00000051,0x00000000,
+    0x0004002b,0x00000006,0x00000052,0x3f800000,0x0004002b,0x00000006,0x00000058,0x3e232000,
+    0x0006002c,0x00000023,0x00000059,0x00000058,0x00000058,0x00000058,0x00040020,0x0000005b,
+    0x00000003,0x00000007,0x0004003b,0x0000005b,0x0000005c,0x00000003,0x0004002b,0x00000006,
+    0x0000005d,0x3f560000,0x0004002b,0x00000006,0x0000005e,0x4196d000,0x0004002b,0x00000006,
+    0x00000063,0x41958000,0x0004002b,0x00000006,0x00000069,0x429db000,0x0006002c,0x00000023,
+    0x0000006a,0x00000069,0x00000069,0x00000069,0x00040015,0x0000006c,0x00000020,0x00000000,
+    0x0004002b,0x0000006c,0x0000006d,0x00000003,0x00040020,0x0000006e,0x00000007,0x00000006,
+    0x00050036,0x00000002,0x00000004,0x00000000,0x00000003,0x000200f8,0x00000005,0x0004003b,
+    0x00000008,0x00000009,0x00000007,0x0004003b,0x00000024,0x00000025,0x00000007,0x0004003b,
+    0x00000024,0x0000003c,0x00000007,0x0004003b,0x00000024,0x00000056,0x00000007,0x00050041,
+    0x00000010,0x00000011,0x0000000d,0x0000000f,0x0004003d,0x00000007,0x00000012,0x00000011,
+    0x0004003d,0x00000013,0x00000016,0x00000015,0x0004003d,0x00000017,0x0000001a,0x00000019,
+    0x00050056,0x0000001b,0x0000001c,0x00000016,0x0000001a,0x00050041,0x0000001e,0x0000001f,
+    0x0000000d,0x0000001d,0x0004003d,0x0000000a,0x00000020,0x0000001f,0x00050057,0x00000007,
+    0x00000021,0x0000001c,0x00000020,0x00050085,0x00000007,0x00000022,0x00000012,0x00000021,
+    0x0003003e,0x00000009,0x00000022,0x0004003d,0x00000007,0x00000026,0x00000009,0x0008004f,
+    0x00000023,0x00000027,0x00000026,0x00000026,0x00000000,0x00000001,0x00000002,0x00060050,
+    0x00000023,0x00000029,0x00000028,0x00000028,0x00000028,0x00050088,0x00000023,0x0000002a,
+    0x00000027,0x00000029,0x0004003d,0x00000007,0x0000002b,0x00000009,0x0008004f,0x00000023,
+    0x0000002c,0x0000002b,0x0000002b,0x00000000,0x00000001,0x00000002,0x00060050,0x00000023,
+    0x0000002e,0x0000002d,0x0000002d,0x0000002d,0x00050081,0x00000023,0x0000002f,0x0000002c,
+    0x0000002e,0x00060050,0x00000023,0x00000031,0x00000030,0x00000030,0x00000030,0x00050088,
+    0x00000023,0x00000032,0x0000002f,0x00000031,0x0007000c,0x00000023,0x00000035,0x00000001,
+    0x0000001a,0x00000032,0x00000034,0x0004003d,0x00000007,0x00000038,0x00000009,0x0008004f,
+    0x00000023,0x00000039,0x00000038,0x00000038,0x00000000,0x00000001,0x00000002,0x0007000c,
+    0x00000023,0x0000003a,0x00000001,0x00000030,0x00000037,0x00000039,0x0008000c,0x00000023,
+    0x0000003b,0x00000001,0x0000002e,0x0000002a,0x00000035,0x0000003a,0x0003003e,0x00000025,
+    0x0000003b,0x0004003d,0x00000023,0x0000004b,0x00000025,0x00050091,0x00000023,0x0000004c,
+    0x0000004a,0x0000004b,0x00050088,0x00000006,0x0000004f,0x0000004d,0x0000004e,0x0005008e,
+    0x00000023,0x00000050,0x0000004c,0x0000004f,0x00060050,0x00000023,0x00000053,0x00000051,
+    0x00000051,0x00000051,0x00060050,0x00000023,0x00000054,0x00000052,0x00000052,0x00000052,
+    0x0008000c,0x00000023,0x00000055,0x00000001,0x0000002b,0x00000050,0x00000053,0x00000054,
+    0x0003003e,0x0000003c,0x00000055,0x0004003d,0x00000023,0x00000057,0x0000003c,0x0007000c,
+    0x00000023,0x0000005a,0x00000001,0x0000001a,0x00000057,0x00000059,0x0003003e,0x00000056,
+    0x0000005a,0x0004003d,0x00000023,0x0000005f,0x00000056,0x0005008e,0x00000023,0x00000060,
+    0x0000005f,0x0000005e,0x00060050,0x00000023,0x00000061,0x0000005d,0x0000005d,0x0000005d,
+    0x00050081,0x00000023,0x00000062,0x00000061,0x00000060,0x0004003d,0x00000023,0x00000064,
+    0x00000056,0x0005008e,0x00000023,0x00000065,0x00000064,0x00000063,0x00060050,0x00000023,
+    0x00000066,0x00000052,0x00000052,0x00000052,0x00050081,0x00000023,0x00000067,0x00000066,
+    0x00000065,0x00050088,0x00000023,0x00000068,0x00000062,0x00000067,0x0007000c,0x00000023,
+    0x0000006b,0x00000001,0x0000001a,0x00000068,0x0000006a,0x00050041,0x0000006e,0x0000006f,
+    0x00000009,0x0000006d,0x0004003d,0x00000006,0x00000070,0x0000006f,0x00050051,0x00000006,
+    0x00000071,0x0000006b,0x00000000,0x00050051,0x00000006,0x00000072,0x0000006b,0x00000001,
+    0x00050051,0x00000006,0x00000073,0x0000006b,0x00000002,0x00070050,0x00000007,0x00000074,
+    0x00000071,0x00000072,0x00000073,0x00000070,0x0003003e,0x0000005c,0x00000074,0x000100fd,
+    0x00010038,
+};
+
+// Blanc papier du réglage dans la constante de spécialisation du SPIR-V (OpSpecConstant, code 50 : type, id, valeur)
+void pq_blanc(uint32_t* spv, size_t mots, float nits) {
+    for (size_t i = 5; i < mots;) {
+        const uint32_t op = spv[i] & 0xFFFF, n = spv[i] >> 16;
+        if (n == 0) return;
+        if (op == 50 && n == 4) memcpy(&spv[i + 3], &nits, 4);
+        i += n;
+    }
+}
+
 // ---------------------------------------------------------------- état
 Acces g;
 bool g_acces = false;                    // init a réussi
@@ -136,6 +260,7 @@ VkPhysicalDeviceMemoryProperties g_mem{};
 VkFormat g_format = VK_FORMAT_UNDEFINED;            // format des images de la fenêtre
 VkFormat g_format_pipeline = VK_FORMAT_UNDEFINED;   // format pour lequel le pipeline du backend est fait
 bool g_srgb = false;                                // ce format est sRGB : shader kFragSrgb
+bool g_pq = false;                                  // ce format est celui de la sortie HDR10 : shader kFragPq
 std::vector<VkImage> g_images;
 std::vector<VkImageView> g_vues;
 ui::Polices g_polices;
@@ -146,6 +271,8 @@ std::string g_carte;
 bool est_srgb(VkFormat f) {
     return f == VK_FORMAT_B8G8R8A8_SRGB || f == VK_FORMAT_R8G8B8A8_SRGB || f == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
 }
+// formats 10 bits que la swapchain ne prend que pour la sortie HDR10 (vk_render.cpp, image_pq)
+bool est_pq(VkFormat f) { return f == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || f == VK_FORMAT_A2R10G10B10_UNORM_PACK32; }
 PFN_vkVoidFunction charger(const char* nom, void*) {
     if (PFN_vkVoidFunction f = g.gdpa(g.dev, nom)) return f;
     if (PFN_vkVoidFunction f = g.gipa(g.inst, nom)) return f;
@@ -440,6 +567,7 @@ bool demarrer() {
     }
     g_format_pipeline = g_format;
     g_srgb = est_srgb(g_format);
+    g_pq = est_pq(g_format);
     ImGui_ImplVulkan_InitInfo ii{};
     ii.ApiVersion = VK_API_VERSION_1_3;
     ii.Instance = g.inst;
@@ -459,6 +587,11 @@ bool demarrer() {
         ii.CustomShaderFragCreateInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
         ii.CustomShaderFragCreateInfo.codeSize = sizeof kFragSrgb;
         ii.CustomShaderFragCreateInfo.pCode = kFragSrgb;
+    } else if (g_pq) {
+        pq_blanc(kFragPq, sizeof kFragPq / 4, (float)std::clamp(settings().hdr_paper_white, 80, 500));
+        ii.CustomShaderFragCreateInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        ii.CustomShaderFragCreateInfo.codeSize = sizeof kFragPq;
+        ii.CustomShaderFragCreateInfo.pCode = kFragPq;
     }
     if (!ImGui_ImplVulkan_Init(&ii)) {
         logf("menu", "Dear ImGui: the Vulkan backend did not start: no in-game menu");
@@ -466,7 +599,8 @@ bool demarrer() {
     }
     charger_polices();
     logf("menu", "Dear ImGui %s on the window's images (format %d%s)", IMGUI_VERSION, (int)g_format_pipeline,
-         g_srgb ? ", sRGB: colours made linear by the shader" : "");
+         g_srgb ? ", sRGB: colours made linear by the shader"
+                : g_pq ? ", HDR10: colours converted to PQ at paper white by the shader" : "");
     return true;
 }
 
@@ -475,7 +609,7 @@ bool debut(uint32_t w, uint32_t h) {
     if (!g_essaye) g_pret = demarrer();
     if (!g_pret || g_vues.empty()) return false;
     if (g_format != g_format_pipeline) {   // nouvelle swapchain d'un autre format
-        if (est_srgb(g_format) != g_srgb) {   // le shader choisi au départ ne convient plus
+        if (est_srgb(g_format) != g_srgb || est_pq(g_format) != g_pq) {   // le shader choisi au départ ne convient plus
             logf("menu", "the window's images changed between sRGB and linear formats (%d to %d): in-game menu off",
                  (int)g_format_pipeline, (int)g_format);
             g_pret = false;
