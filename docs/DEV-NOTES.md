@@ -4327,3 +4327,10 @@ User request: 32:9 (issue #2), "done properly": native 5120 × 1440 rendering, c
   would be 2 pixels or less.
 * **Limits seen**: some backdrops are images made for 16:9 (the title screen's Earth ends before the left edge in
   32:9). In-flight play (HUD, reticle) has not been checked in 32:9 yet.
+
+**HDR and the in-game menu (after rebasing onto `main`).** The F1 menu came after this work and drew its sRGB colours
+straight into the HDR10 swapchain: white at peak brightness, text cyan. `menu_vk.cpp` now has a second fragment shader
+for HDR10 images: sRGB to linear, BT.709 to BT.2020, scaled to `hdr_paper_white`, PQ-encoded. Dear ImGui's backend
+takes no specialization info, so the paper white is a SPIR-V specialization constant whose default value is patched in
+the module before it is created (`pq_blanc`). F1 › Graphics also gets HDR, Peak brightness and Paper white, the
+launcher's names, at the next launch. Checked on Windows 11, RTX 5080, a display with HDR on.

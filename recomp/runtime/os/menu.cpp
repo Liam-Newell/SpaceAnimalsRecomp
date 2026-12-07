@@ -127,6 +127,17 @@ const Texte TEXTES[] = {
      "au lancement suivant.",
      "Automatic: the dedicated card with the most video memory. Changing the card redoes the shader preparation at the "
      "next launch."},
+    // HDR (réglages hdr, hdr_peak, hdr_paper_white) : mêmes noms que l'onglet Écran de la page Graphismes du launcher
+    {"hdr", "HDR", "HDR"},
+    {"hdr_aide",
+     "Sortie HDR10 du jeu, quand l'écran est en HDR (Paramètres de Windows › Écran › Utiliser HDR) ; sinon il reste en SDR.",
+     "The game's HDR10 output, when the screen is in HDR (Windows Settings › Display › Use HDR); otherwise it stays in SDR."},
+    {"hdr_pic", "Luminosité maximale", "Peak brightness"},
+    {"hdr_pic_aide", "Celle de votre écran, en nits (ses caractéristiques, ou l'étalonnage HDR de Windows).",
+     "Your screen's, in nits (its specifications, or the Windows HDR Calibration app)."},
+    {"hdr_blanc", "Blanc papier", "Paper white"},
+    {"hdr_blanc_aide", "Luminosité du blanc de l'interface et des scènes SDR, en nits. 203 : la valeur de référence.",
+     "Brightness of the interface's white and of SDR scenes, in nits. 203: the reference value."},
     {"en_service", "En service : ", "In use: "},
     {"carte_service", "Carte : ", "Card: "},
     // contrôles
@@ -281,10 +292,16 @@ struct Choix {
     int cadence = 1;       // cadence régulière (frame_pacing)
     int brouillard = 1;    // brouillard volumétrique (volumetric_fog ; ligne montrée sous Linux, comme dans le launcher)
     int souris_vitesse = 100;   // mode souris : vitesse en % (mouse_speed)
+    int hdr = 0;                // sortie HDR10 (hdr)
+    int hdr_pic = 3;            // kPics (hdr_peak)
+    int hdr_blanc = 3;          // kBlancs (hdr_paper_white)
 };
 constexpr int kResolutions[] = {0, 720, 1080, 1440, 2160};
 constexpr int kCadences[] = {60, 90, 120, 144, 165};
 constexpr int kEchelles[] = {100, 85, 75, 67};
+// valeurs du HDR proposées, comme le launcher (lanceur.cpp, Z_HDR_PIC_G…)
+constexpr int kPics[] = {400, 600, 800, 1000, 1200, 1500, 2000, 4000, 10000};
+constexpr int kBlancs[] = {80, 100, 150, 203, 250, 300, 400, 500};
 Choix g_c, g_depart;
 std::vector<std::string> g_cartes;
 
@@ -322,6 +339,9 @@ Choix choix_de(const Settings& s) {
     c.cadence = s.frame_pacing;
     c.brouillard = s.volumetric_fog;
     c.souris_vitesse = std::clamp(s.mouse_speed, 10, 1000);
+    c.hdr = s.hdr;
+    c.hdr_pic = plus_proche(kPics, s.hdr_peak);
+    c.hdr_blanc = plus_proche(kBlancs, s.hdr_paper_white);
     return c;
 }
 void vers(const Choix& c, Settings& s) {
@@ -342,6 +362,9 @@ void vers(const Choix& c, Settings& s) {
     s.frame_pacing = c.cadence != 0;
     s.volumetric_fog = c.brouillard != 0;
     s.mouse_speed = c.souris_vitesse;
+    s.hdr = c.hdr != 0;
+    s.hdr_peak = kPics[c.hdr_pic];
+    s.hdr_paper_white = kBlancs[c.hdr_blanc];
 }
 
 // ---- textes des valeurs ----
@@ -375,6 +398,9 @@ std::string tx_langue(int v) {
     return T((std::string("l_") + kLanguages[v - 1]).c_str());
 }
 std::string tx_oui_non(int v) { return T(v ? "oui" : "non"); }
+std::string tx_nits(int v) { return std::to_string(v) + " nits"; }
+std::string tx_pic(int v) { return tx_nits(kPics[v]); }
+std::string tx_blanc(int v) { return tx_nits(kBlancs[v]); }
 std::string tx_taille(int v) { return T(v == 0 ? "taille_1" : v == 2 ? "taille_3" : "taille_2"); }
 
 // ---- réglages qui valent tout de suite ----
@@ -430,6 +456,9 @@ void lignes_init() {
     choix(V_GRAPHISMES, "fsr_version", &Choix::fsr_version, 2, tx_fsr_version, true, "fsr_version");
     curseur(V_GRAPHISMES, "nettete", &Choix::nettete, 10, tx_nettete, "fsr_sharpness", ap_nettete);
     choix(V_GRAPHISMES, "carte", &Choix::carte, (int)g_cartes.size(), tx_carte, true, "gpu");
+    choix(V_GRAPHISMES, "hdr", &Choix::hdr, 1, tx_oui_non, true, "hdr");
+    choix(V_GRAPHISMES, "hdr_pic", &Choix::hdr_pic, 8, tx_pic, true, "hdr_peak");
+    choix(V_GRAPHISMES, "hdr_blanc", &Choix::hdr_blanc, 7, tx_blanc, true, "hdr_paper_white");
     curseur(V_CONTROLES, "vib", &Choix::vibration, 10, tx_vib, "vibration", ap_vib);
     if (settings().mouse_keyboard) {   // mode souris (lu au démarrage) : sa vitesse, qui vaut tout de suite
         Ligne l{V_CONTROLES, G_CURSEUR, "souris_vitesse", &Choix::souris_vitesse, 10, std::max(500, g_c.souris_vitesse), 10,

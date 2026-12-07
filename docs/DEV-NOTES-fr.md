@@ -4182,3 +4182,11 @@ Demande de l'utilisateur : le 32:9 (issue n° 2), « fait proprement » : rendu 
   présentation remplit la fenêtre quand les bandes noires feraient 2 pixels ou moins.
 * **Limites vues** : certains décors sont des images faites pour le 16:9 (la Terre de l'écran titre s'arrête avant le
   bord gauche en 32:9). Le jeu en vol (affichage tête haute, viseur) n'a pas encore été vérifié en 32:9.
+
+**HDR et menu en jeu (après la reprise sur `main`).** Le menu F1, venu après ce travail, écrivait ses couleurs sRGB
+telles quelles dans la swapchain HDR10 : blanc à la luminosité maximale, texte cyan. `menu_vk.cpp` a un second shader de
+fragments pour les images HDR10 : sRGB vers linéaire, BT.709 vers BT.2020, mis au blanc papier `hdr_paper_white`, codé
+en PQ. Le backend de Dear ImGui ne prend pas d'informations de spécialisation : le blanc papier est une constante de
+spécialisation SPIR-V dont la valeur par défaut est remplacée dans le module avant sa création (`pq_blanc`). F1 ›
+Graphismes a aussi HDR, Luminosité maximale et Blanc papier, les noms du launcher, au prochain lancement. Vérifié sous
+Windows 11, RTX 5080, écran en HDR.
