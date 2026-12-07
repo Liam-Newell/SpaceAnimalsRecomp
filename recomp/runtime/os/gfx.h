@@ -54,6 +54,9 @@ int host_players_connected();
 void host_player_leave(int player);
 // Le jeu échange les manettes de deux joueurs (0 à 3 ; nn::hid SwapNpadAssignment) : chacun prend la manette de l'autre.
 void host_player_swap(int a, int b);
+// Applet « manettes » (svc_hid.cpp) : comme celle de la console, elle numérote les joueurs à la suite (joueurs 1 et 4 →
+// 1 et 2) ; vrai si un joueur a changé de numéro.
+bool host_players_compact();
 // Vibration envoyée par le jeu (svc_hid.cpp, nn::hid::SendVibrationValue) pour un côté de la manette d'un joueur
 // (0 à 3 ; côté 0 gauche, 1 droite) : amplitudes 0..1 et fréquences (Hz) des bandes basse et haute ; appliquée par
 // input.cpp à 60 Hz.

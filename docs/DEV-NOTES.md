@@ -4361,4 +4361,14 @@ the controller screen again every 3 s.
   the same millisecond, Pro button prompts. Backing out to the main menu without choosing a mode, the game sends
   nothing and keeps accepting only 0x6000: it stays in its co-op controller mode, as a console with two Joy-Con would
   (showing a Pro controller there would be refused).
-- Test: `essai_coop` 47 scenarios (pilot mapping, gunner B shoots, role swap both ways, immediate switch back).
+- *Player numbers.* Controllers remembered as players 1 and 4 made the co-op applet count one player, and the game
+  reopened it forever. Before answering, `host_players_compact` (input.cpp) renumbers the players in order, as the
+  console applet does (4 → 2), and waits one input-thread pass so the moved Npad is connected. Checked in game:
+  "player 4 becomes player 2", applet answered 2 of 2, co-op started.
+- *Online Battle hung on "Signing in".* The nifm request was never accepted (correct, offline), but then the SDK asked
+  which console applet would fix the connection (`IRequest` 21, GetAppletInfo) and waited forever on am's "applet
+  launchable" event: that applet does not exist here. 21 now fails with "no connection", so the SDK hands that to the game,
+  which drops back to the Battle Mode menu. Submit (4/6) also signals the request's events now. First use of each nifm
+  command is logged (`[nifm]`). Local Battle after a co-op visit was checked too: no network call.
+- Test: `essai_coop` 48 scenarios (pilot mapping, gunner B shoots, role swap both ways, immediate switch back,
+  renumbering players 1,3,4 → 1,2,3).

@@ -489,6 +489,10 @@ void show_controller_support(CPUState* ctx) {
     uint8_t* info = (uint8_t*)ctx->x[0];
     const int8_t* arg = (const int8_t*)ctx->x[1];
     const int min = arg ? arg[0] : 0, max = arg ? arg[1] : 0;
+    // joueurs numérotés à la suite, comme le fait l'applet de la console (joueurs 1 et 4 → 1 et 2 : sans cela, le jeu
+    // qui demande 2 joueurs n'en comptait qu'un et rouvrait l'applet sans fin) ; le fil des entrées connecte les Npad
+    // déplacés au tour suivant : on l'attend
+    if (host_players_compact()) std::this_thread::sleep_for(std::chrono::milliseconds(40));
     appliquer_styles();   // (styles changés juste avant : le jeu relit les manettes à la sortie de l'applet)
     int n = host_players_connected();
     if (max > 0) n = std::min(n, max);

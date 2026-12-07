@@ -4219,5 +4219,15 @@ rouvrait l'écran des manettes toutes les 3 s.
   deux joueurs en manette Pro dans la même milliseconde, invites de la manette Pro. En revenant au menu principal sans
   choisir de mode, le jeu n'envoie rien et n'accepte toujours que 0x6000 : il reste dans son mode de manettes du co-op,
   comme une console avec deux Joy-Con (une manette Pro y serait refusée).
-- Essai : `essai_coop` 47 scénarios (disposition du pilote, B de l'artilleur tire, échange des rôles dans les deux sens,
-  retour immédiat).
+- *Numéros des joueurs.* Des manettes mémorisées en joueurs 1 et 4 : l'applet de coopération n'en comptait qu'un, et le
+  jeu la rouvrait sans fin. Avant de répondre, `host_players_compact` (input.cpp) numérote les joueurs à la suite, comme
+  l'applet de la console (4 → 2), et attend un tour du fil des entrées pour que le Npad déplacé soit connecté. Vérifié
+  en jeu : « player 4 becomes player 2 », applet à 2 sur 2, coopération lancée.
+- *Online Battle bloqué sur « Signing in ».* La demande nifm n'était jamais acceptée (juste : hors ligne), mais le SDK
+  demandait ensuite quelle applet de la console réglerait la connexion (`IRequest` 21, GetAppletInfo) et attendait sans
+  fin l'événement « applet lançable » d'am : cette applet n'existe pas ici. 21 échoue désormais avec « pas de
+  connexion », que le SDK rend au jeu, qui revient au menu Battle Mode. Submit (4/6) signale aussi les événements de la
+  demande. Première utilisation de chaque commande nifm au journal (`[nifm]`). Local Battle après un passage en
+  coopération vérifié aussi : aucun appel réseau.
+- Essai : `essai_coop` 48 scénarios (disposition du pilote, B de l'artilleur tire, échange des rôles dans les deux sens,
+  retour immédiat, numérotation des joueurs 1,3,4 → 1,2,3).
