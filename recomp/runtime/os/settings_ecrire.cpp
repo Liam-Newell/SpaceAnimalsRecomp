@@ -58,9 +58,21 @@ std::vector<std::pair<std::string, std::string>> settings_lignes(const Settings&
                  t & Settings::MODIF_ALT ? "alt+" : "", t & 0xFFFF);
         v.push_back({std::string("key_") + kNomsActions[i], b});
     }
-    for (int i = 0; i < Settings::PAD_NB; i++)
-        v.push_back({std::string("pad_") + kNomsActions[i], PAD_ENTREES[std::min<int>(s.pad[i], Settings::P_NB - 1)]});
+    for (int j = 0; j < 4; j++)
+        for (int i = 0; i < Settings::PAD_NB; i++)
+            v.push_back({prefixe_pad(j) + kNomsActions[i], PAD_ENTREES[std::min<int>(pad_de(s, j)[i], Settings::P_NB - 1)]});
+    for (int j = 0; j < 4; j++) v.push_back({cle_joueur(j), s.players[j]});
     return v;
+}
+
+std::string cle_joueur(int j) { return "player" + std::to_string(j + 1) + "_controller"; }
+
+std::string groupe_cle(const std::string& k) {
+    if (k.rfind("key_", 0) == 0) return "key_";
+    if (k.rfind("pad_", 0) == 0) return "pad_";
+    if (k.size() > 7 && k[0] == 'p' && k.compare(2, 5, "_pad_") == 0) return k.substr(0, 7);
+    if (k.rfind("player", 0) == 0 && k.find("_controller") != std::string::npos) return "player";
+    return k;
 }
 
 std::string ini_remplacer(const std::string& contenu, const std::vector<std::pair<std::string, std::string>>& cles) {
@@ -76,16 +88,45 @@ std::string ini_remplacer(const std::string& contenu, const std::vector<std::pai
         i = j + 1;
     }
     while (!v.empty() && rogner(v.back()).empty()) v.pop_back();
-    bool section_clavier = false, section_manette = false;
+    bool section_clavier = false, section_manette = false, section_joueurs = false;
     for (const std::string& l : v) {
         section_clavier = section_clavier || rogner(l) == "[keyboard]";
         section_manette = section_manette || rogner(l) == "[controller]";
+        section_joueurs = section_joueurs || rogner(l) == "[players]";
     }
+    // dernière ligne d'un groupe de clés (boutons de tous les joueurs, ou manettes des joueurs), -1 : aucune
+    auto derniere = [&](bool (*de)(const std::string&)) {
+        for (int i = (int)v.size() - 1; i >= 0; i--) {
+            const std::string t = rogner(v[i]);
+            const size_t eq = t.find('=');
+            if (eq != std::string::npos && de(rogner(t.substr(0, eq)))) return i;
+        }
+        return -1;
+    };
+    auto est_pad = [](const std::string& c) { const std::string g = groupe_cle(c); return g == "pad_" || g.size() == 7; };
+    auto est_joueur = [](const std::string& c) { return groupe_cle(c) == "player"; };
     for (const auto& [k, val] : cles) {
         bool fait = false;
         for (std::string& l : v)
             if (ligne_de(l, k)) l = k + " = " + val, fait = true;
         if (fait) continue;
+        // boutons des joueurs 2 à 4, manettes des joueurs : après les lignes de leur groupe, s'il y en a
+        const bool pad_j = est_pad(k) && k.rfind("pad_", 0) != 0, joueur = est_joueur(k);
+        if (pad_j || (joueur && section_joueurs)) {
+            const int i = derniere(pad_j ? +est_pad : +est_joueur);
+            if (i >= 0) {
+                v.insert(v.begin() + i + 1, k + " = " + val);
+                continue;
+            }
+        }
+        if (joueur && !section_joueurs) {
+            section_joueurs = true;
+            v.insert(v.end(), {"", "[players]",
+                               "; Co-op local : manette de chaque joueur, écrite par le jeu et le launcher dès qu'un joueur en change",
+                               "; (page Joueurs). Chemin du périphérique, ou « nom#rang » ; vide : le joueur est libre.",
+                               "; Local co-op: each player's controller, written by the game and the launcher whenever a player",
+                               "; changes controller (Players page). Device path, or \"name#rank\"; empty: the player is free."});
+        }
         // clé absente : à la fin ; les touches et les boutons sous leur section, expliquée comme le launcher le fait
         if (k.rfind("key_", 0) == 0 && !section_clavier) {
             section_clavier = true;
@@ -95,7 +136,7 @@ std::string ini_remplacer(const std::string& contenu, const std::vector<std::pai
                                "; Keyboard keys, one per controller button: set from the in-game menu (F1) or the launcher's Controls",
                                "; page. Value: position of the key (scancode; 0xE0..: extended key; 0: no key)."});
         }
-        if (k.rfind("pad_", 0) == 0 && !section_manette) {
+        if (est_pad(k) && !section_manette) {
             section_manette = true;
             v.insert(v.end(), {"", "[controller]",
                                "; Boutons de la manette, un par bouton de la Switch : réglés depuis le menu en jeu (F1) ou la page",
@@ -104,7 +145,8 @@ std::string ini_remplacer(const std::string& contenu, const std::vector<std::pai
                                "; dpad_up… ; none).",
                                "; Controller buttons, one per Switch button: set from the in-game menu (F1) or the launcher's Controls",
                                "; page. Value: input by position (south: bottom button, A on Xbox, ✕ on PlayStation, B on Nintendo; east,",
-                               "; west, north, leftshoulder, lefttrigger, start, back, dpad_up…; none)."});
+                               "; west, north, leftshoulder, lefttrigger, start, back, dpad_up…; none). pad_… : player 1 ; p2_pad_…",
+                               "; p4_pad_… : players 2 to 4 (local co-op)."});
         }
         v.push_back(k + " = " + val);
     }

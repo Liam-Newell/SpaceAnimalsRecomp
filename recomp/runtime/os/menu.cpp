@@ -50,8 +50,10 @@ const Texte TEXTES[] = {
     {"o_graphismes", "GRAPHISMES", "GRAPHICS"},
     {"o_controles", "CONTRÔLES", "CONTROLS"},
     {"o_jeu", "JEU", "GAME"},
-    {"p_manette", "BOUTONS DE LA MANETTE", "CONTROLLER BUTTONS"},
-    {"p_clavier", "TOUCHES DU CLAVIER", "KEYBOARD KEYS"},
+    // pages de l'onglet Contrôles : mêmes noms que les onglets de la page Contrôles du launcher (CLAVIER, MANETTE,
+    // JOUEURS ; launcher/textes.cpp), pour trouver un réglage au même nom des deux côtés
+    {"p_manette", "MANETTE", "CONTROLLER"},
+    {"p_clavier", "CLAVIER", "KEYBOARD"},
     {"p_joueurs", "JOUEURS", "PLAYERS"},
     // graphismes
     {"aff", "Affichage", "Display"},
@@ -136,14 +138,26 @@ const Texte TEXTES[] = {
      "Co-op local : jusqu'à 4 joueurs, une manette chacun. 1 : toutes les manettes pilotent le joueur 1. Vaut tout de suite.",
      "Local co-op: up to 4 players, one controller each. 1: every controller drives player 1. Applies at once."},
     {"joueurs_1", "1 (toutes les manettes)", "1 (all controllers)"},
-    {"joueurs", "Joueurs et manettes", "Players and controllers"},
-    {"joueurs_aide", "La manette de chaque joueur : les échanger, ou en rendre une pour la donner à un autre joueur.",
-     "Each player's controller: swap them, or release one to give it to another player."},
+    {"joueurs", "Joueurs", "Players"},
+    {"joueurs_aide",
+     "La manette de chaque joueur : les échanger, ou en rendre une pour la donner à un autre joueur. Gardées pour la "
+     "partie suivante, et les mêmes que dans le launcher.",
+     "Each player's controller: swap them, or release one to give it to another player. Kept for the next session, and "
+     "the same as in the launcher."},
     {"joueurs_valeur", "%d manette(s) · %d joueur(s)", "%d controller(s) · %d player(s)"},
     {"joueur", "Joueur %d", "Player %d"},
-    {"j_clavier", "Clavier", "Keyboard"},
+    {"j_clavier", "Clavier (aucune manette)", "Keyboard (no controller)"},
     {"j_toutes", "Toutes les manettes", "All controllers"},
     {"j_libre", "Appuyez sur un bouton pour rejoindre", "Press a button to join"},
+    {"j_garde", "Manette débranchée", "Controller unplugged"},
+    {"j_garde_aide",
+     "Sa manette est gardée : rebranchée, elle reprend ce joueur sans appui. Entrée : l'oublier, le joueur est libre.",
+     "Its controller is kept: plugged in again, it takes this player back with no press. Enter: forget it, the player is "
+     "free."},
+    {"j_pour", "Joueur", "Player"},
+    {"j_pour_aide",
+     "Le joueur dont les boutons sont montrés : chaque manette a les siens. Gauche et Droite : un autre joueur.",
+     "The player whose buttons are shown: each controller has its own. Left and Right: another player."},
     {"j_aide",
      "Gauche et Droite : échanger avec le joueur d'avant ou d'après. Entrée : rendre sa manette ; elle rejoint au "
      "prochain appui, comme le premier joueur libre.",
@@ -164,10 +178,11 @@ const Texte TEXTES[] = {
     {"vib", "Vibrations", "Rumble"},
     {"vib_aide", "Intensité des vibrations de la manette (Xbox, PlayStation 4 et 5, Pro de la Switch).",
      "Strength of the controller's rumble (Xbox, PlayStation 4 and 5, Switch Pro)."},
-    {"manette", "Boutons de la manette", "Controller buttons"},
-    {"manette_aide", "Quel bouton de la manette fait chaque bouton de la Switch. Vaut tout de suite.",
-     "Which controller button presses each Switch button. Applies at once."},
-    {"clavier", "Touches du clavier", "Keyboard keys"},
+    {"manette", "Manette", "Controller"},
+    {"manette_aide",
+     "Quel bouton de la manette fait chaque bouton de la Switch, pour chaque joueur. Vaut tout de suite.",
+     "Which controller button presses each Switch button, for each player. Applies at once."},
+    {"clavier", "Clavier", "Keyboard"},
     {"clavier_aide", "Quelle touche fait chaque bouton de la Switch et chaque direction des sticks. Vaut tout de suite.",
      "Which key presses each Switch button and each stick direction. Applies at once."},
     {"defaut", "Par défaut", "Default"},
@@ -500,7 +515,7 @@ std::vector<int> lignes_de(int vue) {
 // page Contrôles du launcher (la manette Pro, sinon, n'en a pas)
 int nb_touches() { return settings().mouse_keyboard ? Settings::K_NB : Settings::K_LSL; }
 int nb_lignes(int vue) {
-    if (vue == V_MANETTE) return Settings::PAD_NB + 1;   // les boutons, puis « Remettre par défaut »
+    if (vue == V_MANETTE) return Settings::PAD_NB + 2;   // le joueur, ses boutons, puis « Remettre par défaut »
     if (vue == V_CLAVIER) return nb_touches() + 1;
     if (vue == V_JOUEURS) {   // les joueurs, puis « Tout rendre » (co-op local seulement)
         const int n = (int)hote::joueurs().size();
@@ -522,11 +537,20 @@ std::atomic<bool> g_ouvert{false};
 std::atomic<bool> g_relache{false};   // menu juste fermé : le jeu ne reçoit rien tant qu'un bouton reste appuyé
 std::atomic<uint32_t> g_pad{0};
 std::atomic<int32_t> g_pad_lx{0}, g_pad_ly{0};
+std::atomic<uint32_t> g_pad_j[4];   // entrées de la manette de chaque joueur (manettes_joueurs)
 
 bool g_pret = false;
 int g_vue = V_GRAPHISMES;
 int g_sel[V_NB] = {}, g_defil[V_NB] = {};
 std::atomic<int> g_attente{0};   // 0 non, 1 le prochain bouton de la manette, 2 la prochaine touche : pour la ligne choisie
+// page Manette : le joueur dont les boutons sont montrés (0 à 3 ; chacun les siens, pad_de) ; ligne 0 de la page, ses
+// boutons ensuite
+int g_pad_joueur = 0;
+int joueurs_nb() { return (int)hote::joueurs().size(); }
+uint8_t* pad_montre() {   // (local_players a pu baisser)
+    g_pad_joueur = std::clamp(g_pad_joueur, 0, std::max(1, joueurs_nb()) - 1);
+    return pad_de(settings_vivants(), g_pad_joueur);
+}
 bool g_confirme = false;   // « Quitter le jeu » attend son deuxième appui
 bool g_pad_dernier = false;   // la dernière entrée venait d'une manette
 uint32_t g_pad_avant = 0, g_pad_ignore = 0;
@@ -557,9 +581,11 @@ int entree_retour() {
     return e != entree_valider() ? e : e == Settings::P_SUD ? Settings::P_EST : Settings::P_SUD;
 }
 
-bool defaut_manette() {
+bool defaut_manette() {   // tous les joueurs
     const Settings d;
-    return !memcmp(d.pad, settings().pad, sizeof d.pad);
+    for (int j = 0; j < 4; j++)
+        if (memcmp(d.pad, pad_de(settings(), j), sizeof d.pad)) return false;
+    return true;
 }
 bool defaut_clavier() {
     const Settings d;
@@ -575,10 +601,8 @@ void enregistrer() {
     Settings s = settings();
     vers(g_c, s);
     std::vector<std::pair<std::string, std::string>> lignes;
-    for (const auto& l : settings_lignes(s)) {
-        const std::string groupe = l.first.compare(0, 4, "key_") == 0 ? "key_" : l.first.compare(0, 4, "pad_") == 0 ? "pad_" : l.first;
-        if (g_cles.count(groupe)) lignes.push_back(l);
-    }
+    for (const auto& l : settings_lignes(s))
+        if (g_cles.count(groupe_cle(l.first))) lignes.push_back(l);
     const bool ok = settings_enregistrer(lignes);
     logf("menu", "%zu setting(s) %s %s", lignes.size(), ok ? "written to" : "could NOT be written to", settings().file.c_str());
     if (ok) g_cles.clear();
@@ -612,13 +636,13 @@ void changer(const Ligne& l, int v) {
 
 // ---- pages des contrôles : boutons de la manette, touches du clavier ----
 void donner_bouton(int action, int entree) {   // une entrée déjà prise ailleurs : les deux échangent
-    Settings& s = settings_vivants();
-    const uint8_t avant = s.pad[action];
+    uint8_t* m = pad_montre();
+    const uint8_t avant = m[action];
     if (entree != Settings::P_AUCUNE)
         for (int j = 0; j < Settings::PAD_NB; j++)
-            if (j != action && s.pad[j] == entree) s.pad[j] = avant;
-    s.pad[action] = (uint8_t)entree;
-    g_cles.insert("pad_");
+            if (j != action && m[j] == entree) m[j] = avant;
+    m[action] = (uint8_t)entree;
+    g_cles.insert(prefixe_pad(g_pad_joueur));
 }
 void donner_touche(int action, unsigned sc) {
     Settings& s = settings_vivants();
@@ -632,7 +656,7 @@ void donner_touche(int action, unsigned sc) {
 void remettre(int vue) {
     const Settings d;
     Settings& s = settings_vivants();
-    if (vue == V_MANETTE) memcpy(s.pad, d.pad, sizeof d.pad), g_cles.insert("pad_");
+    if (vue == V_MANETTE) memcpy(pad_montre(), d.pad, sizeof d.pad), g_cles.insert(prefixe_pad(g_pad_joueur));
     else memcpy(s.keys, d.keys, sizeof d.keys), g_cles.insert("key_");
 }
 std::string nom_bouton(int action) {
@@ -699,18 +723,24 @@ void agir(Act a) {
         }
         return;
     }
+    if (g_vue == V_MANETTE && sel == 0) {   // le joueur : Gauche et Droite (Entrée : le suivant), en faisant le tour
+        const int nj = std::max(1, joueurs_nb());
+        g_pad_joueur = (g_pad_joueur + (a == A_GAUCHE ? nj - 1 : 1)) % nj;
+        return;
+    }
     if (g_vue == V_MANETTE || g_vue == V_CLAVIER) {
         const bool manette = g_vue == V_MANETTE;
         const int actions = manette ? Settings::PAD_NB : nb_touches();
-        if (sel >= actions) {   // « Remettre par défaut »
+        const int action = manette ? sel - 1 : sel;
+        if (action >= actions) {   // « Remettre par défaut »
             if (a == A_VALIDER) remettre(g_vue);
         } else if (a == A_VALIDER) {
             g_attente = manette ? 1 : 2;
             g_pad_ignore |= g_pad.load();   // le bouton qui valide n'est pas la réponse
         } else if (manette) {   // Gauche et Droite : l'entrée d'avant, la suivante
-            const int e = (settings().pad[sel] + (a == A_DROITE ? 1 : Settings::P_NB - 1)) % Settings::P_NB;
-            settings_vivants().pad[sel] = (uint8_t)e;
-            g_cles.insert("pad_");
+            uint8_t* m = pad_montre();
+            m[action] = (uint8_t)((m[action] + (a == A_DROITE ? 1 : Settings::P_NB - 1)) % Settings::P_NB);
+            g_cles.insert(prefixe_pad(g_pad_joueur));
         }
         return;
     }
@@ -831,10 +861,13 @@ void manette_menu() {
     const uint32_t nouveaux = e & ~g_pad_avant;
     g_pad_avant = e;
     if (nouveaux) g_pad_dernier = true;
-    if (g_attente == 1) {   // le bouton attendu (page de la manette)
+    if (g_attente == 1) {   // le bouton attendu (page de la manette) : sur la manette du joueur choisi, s'il en tient une
+        uint32_t de = ~0u;
+        const std::vector<std::string> j = hote::joueurs();
+        if (j.size() > 1 && g_pad_joueur < (int)j.size() && !j[g_pad_joueur].empty()) de = g_pad_j[g_pad_joueur].load();
         for (int i = Settings::P_SUD; i < Settings::P_NB; i++)
-            if (nouveaux & bit(i)) {
-                donner_bouton(g_sel[V_MANETTE], i);
+            if (nouveaux & de & bit(i)) {
+                donner_bouton(g_sel[V_MANETTE] - 1, i);
                 g_attente = 0;
                 g_pad_ignore |= brut;   // ce bouton n'agit pas sur le menu tant qu'il reste appuyé
                 break;
@@ -923,17 +956,33 @@ Vu voir(int vue, int i) {
             v.nom = T("j_rendre");
             v.aide = T("j_rendre_aide");
         } else {
+            const bool garde = j[i].empty() && i < (int)hote::joueurs_gardes().size() && hote::joueurs_gardes()[i];
             v.nom = format("joueur", i + 1, "");
-            v.valeur = !j[i].empty() ? j[i] : i == 0 ? std::string(T("j_clavier")) : std::string(T("j_libre"));
-            v.attend = j[i].empty() && i > 0;   // en ambre : attend une manette
-            v.aide = T(j[i].empty() ? "j_libre_aide" : "j_aide");
+            v.valeur = !j[i].empty() ? j[i] : garde ? std::string(T("j_garde")) : i == 0 ? std::string(T("j_clavier"))
+                                                                                       : std::string(T("j_libre"));
+            v.attend = j[i].empty() && (i > 0 || garde);   // en ambre : attend une manette
+            v.aide = T(garde ? "j_garde_aide" : j[i].empty() ? "j_libre_aide" : "j_aide");
             v.genre = G_CHOIX;
         }
+        return v;
+    }
+    if (vue == V_MANETTE && i == 0) {   // le joueur dont les boutons sont montrés, et sa manette
+        const std::vector<std::string> j = hote::joueurs();
+        pad_montre();
+        const int nj = (int)j.size();
+        v.nom = T("j_pour");
+        v.valeur = format("joueur", g_pad_joueur + 1, "");
+        if (nj < 2) v.valeur += std::string(" · ") + T("j_toutes");
+        else if (!j[g_pad_joueur].empty()) v.valeur += " · " + j[g_pad_joueur];
+        v.aide = T("j_pour_aide");
+        v.genre = nj > 1 ? G_CHOIX : G_ACTION;
         return v;
     }
     if (vue == V_MANETTE || vue == V_CLAVIER) {
         const bool manette = vue == V_MANETTE;
         const int actions = manette ? Settings::PAD_NB : nb_touches();
+        const int sel = g_sel[vue];
+        if (manette) i--;   // (ligne 0 : le joueur)
         v.genre = G_ACTION;
         if (i >= actions) {
             v.nom = T("remettre");
@@ -941,9 +990,9 @@ Vu voir(int vue, int i) {
             return v;
         }
         v.nom = nom_bouton(i);
-        v.attend = g_attente && g_sel[vue] == i;
+        v.attend = g_attente && sel == (manette ? i + 1 : i);
         if (v.attend) v.valeur = T(manette ? "attente_bouton" : "attente_touche");
-        else if (manette) v.valeur = nom_entree(settings().pad[i]);
+        else if (manette) v.valeur = nom_entree(pad_montre()[i]);
         else v.valeur = settings().keys[i] ? nom_combinaison(settings().keys[i]) : std::string(T("aucune_touche"));
         v.aide = T(v.attend ? (manette ? "attente_bouton_aide" : "attente_touche_aide") : manette ? "ligne_manette_aide" : "ligne_clavier_aide");
         if (manette && !v.attend) v.genre = G_CHOIX;   // Gauche et Droite la changent aussi
@@ -1284,6 +1333,9 @@ void clic(int bouton) {
     g_evs.push_back(e);
 }
 
+void manettes_joueurs(const uint32_t entrees[4]) {
+    for (int j = 0; j < 4; j++) g_pad_j[j].store(entrees[j], std::memory_order_relaxed);
+}
 void manette(uint32_t entrees, int32_t lx, int32_t ly) {
     g_pad.store(entrees, std::memory_order_relaxed);
     g_pad_lx.store(lx, std::memory_order_relaxed);

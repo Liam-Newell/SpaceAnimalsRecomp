@@ -4144,14 +4144,30 @@ son jeu.
   - Dans le jeu (`menu.cpp`) : un court message en bas à gauche quand un joueur rejoint ou part, et quand une manette
     sans joueur est branchée (`menu::annonce`, appelée par `input.cpp` sous `g_places_lk`). F1 › Contrôles a
     « Joueurs en local » (vaut tout de suite : `repartir` libère les joueurs au-delà du nouveau nombre) et une page
-    « Joueurs et manettes » : Gauche/Droite échange deux joueurs, Entrée rend une manette (elle rejoint à son prochain
+    « Joueurs » : Gauche/Droite échange deux joueurs, Entrée rend une manette (elle rejoint à son prochain
     appui), « Tout rendre » laisse les joueurs appuyer de nouveau dans l'ordre voulu. Les voyants des manettes suivent
     leur joueur à chaque image.
   - Dans le launcher (`manette.cpp`, `dessin.cpp`) : la même règle pour rejoindre tant que le launcher lit les manettes,
     la carte JOUEURS de l'accueil, et un onglet Joueurs sur la page Contrôles (nombre, échange, rendre). L'appui qui fait
     rejoindre les joueurs 2 à 4 ne mène pas le launcher.
-  - Du launcher au jeu : `RECOMP_PLAYERS` donne une identité de manette par joueur, séparées par `|`. L'identité est
-    `SDL_GetGamepadPath`, ou le nom et son rang parmi les manettes de ce nom quand SDL ne donne pas de chemin ; le
-    launcher et le jeu la calculent de la même façon. Le jeu donne à chacune de ces manettes son joueur dès que SDL la
-    voit, sans appui, pendant les 3 premières secondes (`RESERVE_MS`) ; un joueur dont la manette n'est pas trouvée est
-    ensuite laissé libre.
+  - Le launcher et le jeu partagent les joueurs par `recomp.ini` (deuxième demande : « le launcher ne connaît pas les
+    changements de place des manettes dans le jeu ») : `player1_controller` … `player4_controller`, section `[players]`,
+    une identité de manette par joueur (vide : libre). L'identité est `SDL_GetGamepadPath`, ou le nom et son rang parmi
+    les manettes de ce nom quand SDL ne donne pas de chemin ; les deux la calculent de la même façon. Les deux écrivent
+    ces clés dès qu'un joueur change de manette (`input.cpp`, `memoire_ecrire` après chaque lecture ; `manette.cpp`, par
+    `reglages_ecrire`), et le launcher les relit à la fin de la partie (`WM_JEU_FINI`, `reglages_lire`). Une manette
+    débranchée garde son joueur (`Place::ident`) et le reprend sans appui ; la rendre l'oublie. Une manette qui rejoint
+    prend le plus petit joueur sans manette gardée, sinon celui d'une manette gardée débranchée ; pendant les 3
+    premières secondes de la partie (`GARDE_MS`, le temps que SDL liste les manettes), le joueur d'une manette gardée
+    l'attend. Le joueur 1 ne l'attend pas ensuite : la première manette qui appuie le prend. `RECOMP_PLAYERS`
+    (identités séparées par `|`) passe toujours devant le fichier, pour les essais.
+  - Boutons par joueur (même demande : « pouvoir régler chaque manette, et qu'elle dise à quel joueur elle est ») :
+    `pad_…` pour le joueur 1, `p2_pad_…` à `p4_pad_…` pour les joueurs 2 à 4 (`Settings::pad_joueurs`, `pad_de`), la
+    disposition par défaut tant qu'ils n'ont rien changé. `input.cpp` les applique une fois les joueurs connus, d'après
+    les entrées par position de chaque manette (`Source::brut`, `boutons_de`). L'onglet Manette du launcher a un
+    bandeau du joueur en haut (« P2 · JOUEUR 2 · Xbox Controller », ‹ › ou un clic pour une liste) ; le dessin, ses
+    boutons appuyés et l'attente d'un appui suivent la manette de ce joueur (`EtatManettes::montree`). F1 › Contrôles ›
+    Manette a la même ligne « Joueur » en tête.
+  - Mêmes noms des deux côtés, comme le recomp de Mario Kart World (un seul fichier de réglages écrit par le launcher et
+    le menu F1, mêmes noms d'onglets et de pages) : Contrôles › Clavier, Manette, Joueurs. Les pages du jeu étaient
+    « Boutons de la manette », « Touches du clavier » et « Joueurs et manettes ».

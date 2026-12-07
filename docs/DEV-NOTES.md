@@ -4288,14 +4288,30 @@ way.
 - **Players shown and chosen** (requested after the first test: the players had no feedback):
   - In the game (`menu.cpp`): a short message at the bottom left when a player joins or leaves, and when a controller
     without a player is plugged in (`menu::annonce`, called by `input.cpp` under `g_places_lk`). F1 › Controls has
-    "Local players" (applies at once: `repartir` frees the players above the new count) and a "Players and
-    controllers" page: Left/Right swaps two players, Enter releases a controller (it joins again on its next press),
+    "Local players" (applies at once: `repartir` frees the players above the new count) and a "Players"
+    page: Left/Right swaps two players, Enter releases a controller (it joins again on its next press),
     "Release all" lets the players press again in the order they want. The controller lights follow their player
     every frame.
   - In the launcher (`manette.cpp`, `dessin.cpp`): the same join rule while the launcher reads the controllers, the
     PLAYERS card on the home screen, and a Players tab on the Controls page (count, swap, release). The press that
     makes players 2-4 join doesn't drive the launcher.
-  - Launcher to game: `RECOMP_PLAYERS` holds one controller identity per player, separated by `|`. The identity is
-    `SDL_GetGamepadPath`, or the name and its rank among controllers of that name when SDL gives no path; the launcher
-    and the game compute it the same way. The game gives each of these controllers its player as soon as SDL sees it,
-    with no press, during the first 3 s (`RESERVE_MS`); a player whose controller isn't found is then left free.
+  - Launcher and game share the players through `recomp.ini` (second request: "the launcher doesn't know about
+    controller position changes in game"): `player1_controller` … `player4_controller`, section `[players]`, one
+    controller identity per player (empty: free). The identity is `SDL_GetGamepadPath`, or the name and its rank among
+    controllers of that name when SDL gives no path; both compute it the same way. Both write these keys as soon as a
+    player changes controller (`input.cpp`, `memoire_ecrire` after each poll; `manette.cpp`, through
+    `reglages_ecrire`), and the launcher reads them again when the game exits (`WM_JEU_FINI`, `reglages_lire`). A
+    controller that is unplugged keeps its player (`Place::ident`) and takes it back with no press; a release forgets
+    it. A joining controller takes the lowest player with no kept controller, otherwise one whose kept controller is
+    unplugged; for the first 3 s of the game (`GARDE_MS`, while SDL lists the controllers) a kept controller's player
+    waits for it. Player 1 doesn't wait after that: the first controller pressed takes it. `RECOMP_PLAYERS` (identities
+    separated by `|`) still overrides the file, for tests.
+  - Buttons per player (same request: "modify each controller and it should tell you which person it is"): `pad_…`
+    is player 1, `p2_pad_…` to `p4_pad_…` players 2 to 4 (`Settings::pad_joueurs`, `pad_de`), the default layout until
+    changed. `input.cpp` applies them after the players are known, from each controller's inputs by position
+    (`Source::brut`, `boutons_de`). The launcher's Controller tab has a player bar at the top ("P2 · PLAYER 2 · Xbox
+    Controller", ‹ › or a click for a list); the drawing, its pressed buttons and the "press a button" wait follow that
+    player's controller (`EtatManettes::montree`). F1 › Controls › Controller has the same "Player" line first.
+  - Same names in both, as in the Mario Kart World recomp (one settings file written by the launcher and the F1 menu,
+    same tab and page names): Controls › Keyboard, Controller, Players. The in-game pages were "Controller buttons",
+    "Keyboard keys" and "Players and controllers".

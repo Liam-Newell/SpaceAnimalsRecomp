@@ -6,7 +6,9 @@
 // joueur 2 (son appui ne passe qu'une fois relâché) ; la même manette vue deux fois (Steam Input) ne rejoint pas ;
 // vibrations envoyées à la manette du joueur visé ; DisconnectNpad (host_player_leave) puis retour au prochain appui ;
 // manette débranchée ; local_players = 1 (toutes les manettes au joueur 1) ; Npad No2 dans la mémoire partagée de hid
-// (style, LIFO FullKey, numéros d'échantillon consécutifs, déconnexion) ; applet « manettes » (ShowControllerSupport).
+// (style, LIFO FullKey, numéros d'échantillon consécutifs, déconnexion) ; applet « manettes » (ShowControllerSupport) ;
+// manettes des joueurs écrites dans recomp.ini (partagé avec le launcher), gardées débranchées puis reprises sans
+// appui ; boutons propres à chaque joueur (p2_pad_…).
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -14,7 +16,11 @@
 #include <memory>
 #include <thread>
 
+#include <fstream>
+#include <sstream>
+
 #include "os/input.cpp"
+#include "os/settings_ecrire.cpp"
 #include "os/svc_hid.cpp"
 
 // ---------------------------------------------------------------- bouchons de l'hôte
@@ -44,6 +50,7 @@ bool gfx_window_focused() { return g_focus; }
 uint32_t kbm_mouse_buttons() { return g_souris; }
 namespace menu {
 void manette(uint32_t, int32_t, int32_t) {}
+void manettes_joueurs(const uint32_t*) {}
 bool masquer(bool) { return false; }
 bool ouvert() { return false; }
 struct Vue {
@@ -175,6 +182,12 @@ int main() {
     setenv("RECOMP_BACKGROUND_INPUT", "1", 1);
 #endif
     g_reglages.local_players = 4;
+    {   // recomp.ini d'essai, où input.cpp écrit les manettes des joueurs
+        const char* tmp = getenv("TEMP");
+        g_reglages.file = std::string(tmp ? tmp : "/tmp") + "/essai_coop_recomp.ini";
+        FILE* f = fopen(g_reglages.file.c_str(), "wb");
+        if (f) fputs("[display]\nrefresh_rate = 60\n", f), fclose(f);
+    }
     installer_sdl();
     Fausse &A = g_fausses[0], &B = g_fausses[1], &C = g_fausses[2];
 
@@ -345,7 +358,7 @@ int main() {
 #else
     setenv("RECOMP_PLAYERS", "manette C#0|manette A#0", 1);
 #endif
-    g_reserves_fin = 0;   // (relu comme au démarrage du jeu)
+    g_garde_fin = 0;   // (relu comme au démarrage du jeu)
     lire();
     j = menu::hote::joueurs();
     verifier(j[0] == "manette C" && j[1] == "manette A" && j[2].empty() && C.voyant == 0 && A.voyant == 1,
@@ -355,6 +368,41 @@ int main() {
     verifier(menu::hote::joueurs()[2] == "manette B", "B appuie : rejoint comme joueur 3, après ceux du launcher");
     B.boutons[SUD] = false;
     lire();
+    {   // le fichier de réglages partagé avec le launcher : la manette de chaque joueur
+        std::ifstream f(g_reglages.file);
+        std::stringstream t;
+        t << f.rdbuf();
+        const std::string c = t.str();
+        verifier(c.find("[players]") != std::string::npos && c.find("player1_controller = manette C#0") != std::string::npos &&
+                     c.find("player2_controller = manette A#0") != std::string::npos &&
+                     c.find("player3_controller = manette B#0") != std::string::npos &&
+                     c.find("refresh_rate = 60") != std::string::npos,
+                 "recomp.ini : player1_controller … player3_controller écrits, le reste du fichier gardé");
+    }
+
+    // ---- manette gardée : débranchée, son joueur l'attend ; rebranchée, elle le reprend sans appui
+    B.branchee = false;
+    suivre_pads();
+    lire();
+    verifier(!present(2) && menu::hote::joueurs_gardes()[2] && !menu::hote::joueurs_gardes()[1],
+             "B débranchée : le joueur 3 est libre mais garde sa manette");
+    B.branchee = true;
+    suivre_pads();
+    lire();
+    verifier(present(2) && menu::hote::joueurs()[2] == "manette B" && B.voyant == 2,
+             "B rebranchée : reprend le joueur 3 sans appui");
+
+    // ---- boutons propres à chaque joueur : le joueur 2 (A) a A et B échangés (p2_pad_a = south, p2_pad_b = east)
+    g_reglages.pad_joueurs[0][Settings::K_A] = Settings::P_SUD;
+    g_reglages.pad_joueurs[0][Settings::K_B] = Settings::P_EST;
+    A.boutons[SUD] = C.boutons[SUD] = true;
+    p1 = lire();
+    verifier((joueur(1).buttons & BTN_A) && !(joueur(1).buttons & BTN_B) && (p1.buttons & BTN_B) && !(p1.buttons & BTN_A),
+             "boutons par joueur : le bas fait A au joueur 2, B au joueur 1");
+    A.boutons[SUD] = C.boutons[SUD] = false;
+    lire();
+    g_reglages.pad_joueurs[0][Settings::K_A] = Settings::P_EST;
+    g_reglages.pad_joueurs[0][Settings::K_B] = Settings::P_SUD;
 
     // local_players = 1 : toutes les manettes au joueur 1, comme avant
     g_reglages.local_players = 1;

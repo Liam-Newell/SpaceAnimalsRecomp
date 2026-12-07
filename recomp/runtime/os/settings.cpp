@@ -503,12 +503,19 @@ void apply(const std::string& key, const std::string& val, const char* src) {
         bool b;
         if (parse_bool(v, &b)) (k == "texture_release" ? g_settings.texture_release : g_settings.shaders_on_demand) = b;
         else HLOG("cfg", "%s: %s = '%s' invalid (true or false): ignored", src, k.c_str(), v.c_str());
-    } else if (k.rfind("pad_", 0) == 0) {   // bouton de manette d'une action (page Contrôles du launcher, onglet Manette)
+    } else if (k.size() == 18 && k.rfind("player", 0) == 0 && k.compare(7, std::string::npos, "_controller") == 0 &&
+               k[6] >= '1' && k[6] <= '4') {   // manette du joueur 1 à 4 (co-op local ; input.cpp, launcher/manette.cpp)
+        g_settings.players[k[6] - '1'] = v;
+    } else if (k.rfind("pad_", 0) == 0 ||
+               (k.size() > 7 && k[0] == 'p' && k[1] >= '2' && k[1] <= '4' && k.compare(2, 5, "_pad_") == 0)) {
+        // bouton de manette d'une action (page Contrôles, onglet Manette) : pad_… joueur 1, p2_pad_… joueurs 2 à 4
+        const int j = k[0] == 'p' && k[1] != 'a' ? k[1] - '1' : 0;
+        const size_t debut = j ? 7 : 4;
         int i = 0, e = 0;
-        while (i < Settings::PAD_NB && k.compare(4, std::string::npos, kNomsActions[i]) != 0) i++;
+        while (i < Settings::PAD_NB && k.compare(debut, std::string::npos, kNomsActions[i]) != 0) i++;
         const std::string m = lower(v);
         while (e < Settings::P_NB && m != PAD_ENTREES[e]) e++;
-        if (i < Settings::PAD_NB && e < Settings::P_NB) g_settings.pad[i] = (uint8_t)e;
+        if (i < Settings::PAD_NB && e < Settings::P_NB) pad_de(g_settings, j)[i] = (uint8_t)e;
         else if (i >= Settings::PAD_NB) HLOG("cfg", "%s: unknown key '%s' ignored (pad_a ... pad_right)", src, k.c_str());
         else HLOG("cfg", "%s: %s = '%s' invalid (controller input such as east, south, lefttrigger; set it from the "
                          "launcher's Controls page): ignored", src, k.c_str(), v.c_str());
@@ -798,9 +805,15 @@ void settings_init(int argc, char** argv) {
         int n = 0;
         for (int i = 0; i < Settings::K_NB; i++) n += s.keys[i] != defaut.keys[i];
         if (n) HLOG("cfg", "keyboard: %d key(s) changed from the default layout (recomp.ini, key_...)", n);
-        n = 0;
-        for (int i = 0; i < Settings::PAD_NB; i++) n += s.pad[i] != defaut.pad[i];
-        if (n) HLOG("cfg", "controller: %d button(s) changed from the default layout (recomp.ini, pad_...)", n);
+        for (int j = 0; j < 4; j++) {
+            n = 0;
+            for (int i = 0; i < Settings::PAD_NB; i++) n += pad_de(s, j)[i] != defaut.pad[i];
+            if (n) HLOG("cfg", "controller of player %d: %d button(s) changed from the default layout (recomp.ini, %s...)",
+                        j + 1, n, prefixe_pad(j).c_str());
+        }
+        for (int j = 0; j < 4; j++)
+            if (!s.players[j].empty()) HLOG("cfg", "player %d: controller %s (recomp.ini, player%d_controller)", j + 1,
+                                            s.players[j].c_str(), j + 1);
     }
     // memory_saver = false : tout comme en 1.0.2, les deux autres économies comprises
     if (!g_settings.memory_saver)

@@ -35,6 +35,9 @@ void clic(int bouton);     // bouton de la souris enfoncé dans la fenêtre : 0 
 // État brut des manettes à chaque lecture : entrées appuyées (un bit par Settings::P_*, par position, sans les
 // réglages du joueur) et stick gauche (±32767, haut = +y).
 void manette(uint32_t entrees, int32_t lx, int32_t ly);
+// co-op local : entrées par position de la manette de chaque joueur (0 : aucune tenue) ; la page Manette prend le
+// nouveau bouton d'un joueur sur sa manette seulement
+void manettes_joueurs(const uint32_t entrees[4]);
 // Le jeu ne doit recevoir aucune entrée : menu ouvert, ou juste fermé et un bouton de la fermeture encore appuyé
 // (`neutre` : aucun bouton du jeu appuyé à cette lecture, ce qui lève l'attente).
 bool masquer(bool neutre);
@@ -64,6 +67,9 @@ std::string technique();                     // vk_render.cpp : DLSS ou FSR en s
 // input.cpp, co-op local : manette de chaque joueur (une entrée par joueur de local_players ; vide : libre), manettes
 // branchées ; rendre la manette d'un joueur (elle rejoint à son prochain appui), échanger les manettes de deux joueurs
 std::vector<std::string> joueurs();
+// joueurs sans manette dont la manette est gardée (débranchée ; recomp.ini, player1_controller…) : elle les reprend
+// rebranchée
+std::vector<bool> joueurs_gardes();
 int manettes();
 void joueur_liberer(int joueur);
 void joueurs_echanger(int a, int b);

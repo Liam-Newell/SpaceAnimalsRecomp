@@ -229,16 +229,29 @@ play, LB and RB to switch tabs.
 
 **Local co-op** (up to 4 players, one controller each): the first controller you press a button on is player 1, as
 before, together with the keyboard and mouse. Each other controller joins as the next player when you press a button
-on it (that press doesn't reach the game), and keeps that player while it stays connected. Have every player press a
+on it (that press doesn't reach the game), and keeps that player. Have every player press a
 button before choosing the number of players in the game. If one controller shows up twice (Steam Input,
 DS4Windows), the copy doesn't join. `local_players = 1` in `recomp\build\full\recomp.ini` makes every controller drive
 player 1 again (or `2` or `3` to cap the players).
 
 You can also pick the players before the game starts: in the launcher, each controller joins the same way, and the
 **PLAYERS** card on the home screen shows who is who. **Controls › Players** sets the number of local players, swaps
-two players (‹ ›), or releases a controller so it can join again as another player. The game keeps these players. In
-the game, a short message at the bottom of the picture says when a player joins or leaves, or when a controller is
-plugged in. **F1 › Controls › Players and controllers** does the same as the launcher's Players tab.
+two players (‹ ›), or releases a controller so it can join again as another player. In the game, a short message at
+the bottom of the picture says when a player joins or leaves, or when a controller is plugged in.
+
+The launcher and the in-game menu (F1) use the same names and the same file, so a setting is found in the same place
+in both:
+
+| Launcher | In game (F1) | What it sets |
+| --- | --- | --- |
+| Controls › **Players** | Controls › **Local players**, Controls › **Players** | number of players; which controller is which player |
+| Controls › **Controller** | Controls › **Controller** | the buttons of each player's controller (pick the player at the top) |
+| Controls › **Keyboard** | Controls › **Keyboard** | the keys (player 1) |
+
+Each player's controller is saved in `recomp.ini` (`player1_controller` to `player4_controller`, section `[players]`)
+as soon as it changes, in the launcher or in the game. A controller that is unplugged keeps its player and takes it
+back, with no press, when plugged in again. Releasing a player forgets its controller. Each player has their own
+buttons: `pad_a`… for player 1, `p2_pad_a`… to `p4_pad_a`… for players 2 to 4 (the default layout until changed).
 
 | Switch | Keyboard | Xbox controller |
 |---|---|---|

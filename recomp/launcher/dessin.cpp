@@ -966,7 +966,7 @@ std::wstring nom_touche_seule(UINT sc) {
 
 // ---- page Contrôles : onglets CLAVIER · MANETTE · SOURIS, à droite du titre (soulignés comme FR · EN)
 void onglets_controles() {
-    float x = PX0 + 190;
+    float x = PX0 + 150;   // (plus près du titre : 190 collait les onglets à la croix de fermeture)
     const float y = PY0 + 20;
     static const int ids[4] = {Z_ONGLET_CLAVIER, Z_ONGLET_MANETTE, Z_ONGLET_SOURIS, Z_ONGLET_JOUEURS};
     static const char* const noms[4] = {"ong_clavier", "ong_manette", "ong_souris", "ong_joueurs"};
@@ -1078,7 +1078,7 @@ const wchar_t* const NOMS_SWITCH[NB_PAD] = {L"A", L"B", L"X", L"Y", L"L", L"R", 
                                             L"L ●", L"R ●", L"↑", L"↓", L"←", L"→"};
 uint32_t appuis() {
     static const wchar_t* essai = _wgetenv(L"LANCEUR_APPUIS");   // vérification : entrées montrées appuyées
-    return manettes().appuyees | (essai ? (uint32_t)wcstoul(essai, nullptr, 16) : 0u);
+    return manettes().montree | (essai ? (uint32_t)wcstoul(essai, nullptr, 16) : 0u);
 }
 struct EtatBouton {
     int entree = P_AUCUNE, action = -1;
@@ -1088,7 +1088,7 @@ EtatBouton etat_entree(int e) {
     EtatBouton s;
     s.entree = e;
     for (int i = 0; i < NB_PAD && s.action < 0; i++)
-        if (g.reglages.manette[i] == e) s.action = i;
+        if (g.reglages.manette[g.pad_joueur][i] == e) s.action = i;
     s.appui = (appuis() >> e) & 1;
     // cliquable : une entrée qui fait un bouton de la Switch (clic : ce bouton attend l'entrée voulue) et, pendant une
     // attente, toutes (clic : l'entrée est donnée au bouton qui attend ; lanceur.cpp, pad_entree_cliquee)
@@ -1417,25 +1417,94 @@ std::wstring nom_bouton_switch(int i) {
     return std::wstring(T("croix")) + croix[i - K_UP];
 }
 
+// Bandeau du joueur, en haut de l'onglet Manette : « P2 · JOUEUR 2 · Xbox Controller ▾  ‹ › ». Chaque joueur a ses
+// boutons (pad_…, p2_pad_… ; comme la ligne « Joueur » de la page Manette du menu en jeu) ; le dessin et l'attente d'un
+// appui sont ceux de sa manette (manette.cpp, EtatManettes::montree). ‹ › : le joueur d'avant, d'après ; un clic sur le
+// bandeau ouvre la liste des joueurs (liste_joueurs, dessinée par-dessus le reste de l'onglet).
+const float BJ_X0 = PX0 + 24, BJ_X1 = PX1 - 24, BJ_Y0 = PY0 + 38, BJ_Y1 = PY0 + 66, BJ_BADGE = 44;
+std::wstring texte_joueur(int j, bool* attend) {   // « JOUEUR 2  ·  Xbox Controller » (ambre : attend une manette)
+    const EtatManettes& e = manettes();
+    const int nj = std::clamp(g.reglages.joueurs, 1, NB_JOUEURS);
+    wchar_t b[96];
+    swprintf(b, 96, T("jou_joueur"), j + 1);
+    std::wstring s = std::wstring(b) + L"  ·  ";
+    if (nj == 1) s += T("jou_toutes");
+    else if (!e.joueurs[j].empty()) s += e.joueurs[j];
+    else if (e.gardes[j]) s += T("jou_garde");
+    else s += j == 0 ? T("jou_clavier") : T("jou_libre");
+    if (attend) *attend = nj > 1 && e.joueurs[j].empty() && (j > 0 || e.gardes[j]);
+    return s;
+}
+void badge_joueur(float x0, float y0, float x1, float y1, int j, bool tenu) {
+    rect(x0, y0, x1, y1, tenu ? VERT : GRIS, tenu ? 0.9f : 0.25f);
+    wchar_t b[8];
+    swprintf(b, 8, L"P%d", j + 1);
+    texte(b, F_PETIT, (x0 + x1) / 2, (y0 + y1) / 2 - 8, tenu ? 0x04140A : TEXTE, 1.f, 1.f, 1);
+}
+bool joueur_tenu(int j) {
+    const EtatManettes& e = manettes();
+    return !e.joueurs[j].empty() || (g.reglages.joueurs <= 1 && e.sdl && e.nb > 0);
+}
+void bandeau_joueur() {
+    const int nj = std::clamp(g.reglages.joueurs, 1, NB_JOUEURS);
+    g.pad_joueur = std::clamp(g.pad_joueur, 0, nj - 1);
+    if (nj == 1) g.liste_joueurs = false;
+    const int j = g.pad_joueur;
+    const float x0 = BJ_X0, x1 = BJ_X1, y0 = BJ_Y0, y1 = BJ_Y1, fl = 30;   // fl : place d'une flèche
+    const bool actif = nj > 1, sv = actif && (survol(Z_PADJ_LISTE) || g.liste_joueurs);
+    rect(x0, y0, x1, y1, NOIR, 0.65f);
+    cadre(x0, y0, x1, y1, VERT, !actif ? 0.32f : sv || survol(Z_PADJ_G) || survol(Z_PADJ_D) ? 0.75f : 0.32f);
+    badge_joueur(x0, y0, x0 + BJ_BADGE, y1, j, joueur_tenu(j));
+    bool attend = false;
+    const std::wstring s = texte_joueur(j, &attend);
+    texte(s, F_PETIT, x0 + BJ_BADGE + 12, y0 + 6, attend ? AMBRE : sv ? BLANC : TEXTE, 1.f, 0.5f, 0,
+          x1 - x0 - BJ_BADGE - 3 * fl - 20);
+    if (!actif) return;
+    // ▾ : la liste s'ouvre d'un clic ; ‹ › comme les sélecteurs des autres pages (selecteur)
+    texte(g.liste_joueurs ? L"▴" : L"▾", F_PETIT, x1 - 2 * fl - 14, y0 + 7, sv ? BLANC : VERT, 1.f, 0.f, 1);
+    ligne(x1 - 2 * fl, y0 + 5, x1 - 2 * fl, y1 - 5, VERT, 0.25f);
+    texte(L"‹", F_VALEUR, x1 - 1.5f * fl, y0 + 4, survol(Z_PADJ_G) ? BLANC : VERT, 1.f, 0.f, 1);
+    texte(L"›", F_VALEUR, x1 - 0.5f * fl, y0 + 4, survol(Z_PADJ_D) ? BLANC : VERT, 1.f, 0.f, 1);
+    zone(D2D1::RectF(x0, y0, x1 - 2 * fl, y1), Z_PADJ_LISTE);
+    zone(D2D1::RectF(x1 - 2 * fl, y0, x1 - fl, y1), Z_PADJ_G);
+    zone(D2D1::RectF(x1 - fl, y0, x1, y1), Z_PADJ_D);
+    g_sels.push_back({Z_PADJ_G, Z_PADJ_D, Z_PADJ_LISTE});
+}
+// Liste des joueurs sous le bandeau (un clic dessus l'ouvre) : une ligne par joueur, comme l'onglet Joueurs (badge,
+// nom, manette) ; le joueur montré est marqué. Seules ses lignes se choisissent tant qu'elle est ouverte.
+void liste_joueurs() {
+    if (!g.liste_joueurs) return;
+    const int nj = std::clamp(g.reglages.joueurs, 1, NB_JOUEURS);
+    const float x0 = BJ_X0, x1 = BJ_X1 - 60, h = 32, y0 = BJ_Y1 + 2, y1 = y0 + nj * h;
+    rect(x0, y0, x1, y1, NOIR, 0.94f);
+    cadre(x0, y0, x1, y1, VERT, 0.6f);
+    g_sels.clear();
+    for (int j = 0; j < nj; j++) {
+        const float y = y0 + j * h;
+        const int id = Z_PADJ_L0 + j;
+        const bool choisi = j == g.pad_joueur, sv = survol(id);
+        if (choisi || sv) rect(x0 + 1, y, x1 - 1, y + h, VERT, sv ? 0.16f : 0.08f);
+        if (choisi) rect(x0 + 1, y, x0 + 4, y + h, VERT, 0.9f);
+        if (j > 0) ligne(x0 + 8, y, x1 - 8, y, VERT, 0.12f);
+        badge_joueur(x0 + 10, y + 6, x0 + 10 + 34, y + h - 6, j, joueur_tenu(j));
+        bool attend = false;
+        const std::wstring s = texte_joueur(j, &attend);
+        texte(s, F_PETIT, x0 + 56, y + 8, attend ? AMBRE : sv || choisi ? BLANC : TEXTE, 1.f, 0.5f, 0, x1 - x0 - 70);
+        zone(D2D1::RectF(x0, y, x1, y + h), id);
+        g_sels.push_back({Z_AUCUNE, Z_AUCUNE, id});
+    }
+}
+
 void page_manette() {
     const EtatManettes& e = manettes();
-    if (e.sdl && e.nb > 0) {   // manette branchée : son nom (la première, et combien d'autres)
-        wchar_t b[256];
-        swprintf(b, 256, T("pad_branchee"), e.nom.c_str());
-        std::wstring s = b;
-        if (e.nb > 1) {
-            swprintf(b, 256, T("pad_autres"), e.nb - 1);
-            s += b;
-        }
-        texte(s, F_PETIT, PX0 + 24, PY0 + 56, VERT_PALE, 1.f, 0.f, 0, PX1 - PX0 - 48);
-    }
+    bandeau_joueur();
     dessin_manette();
     // liste : bouton de la Switch, puis l'entrée de la manette du joueur qui le fait (noms de sa famille de manettes)
     const float y0 = PY0 + 268, pas = 22;
     for (int i = 0; i < NB_PAD; i++) {
         const float cx = i < 8 ? PX0 + 24 : PX0 + 274, y = y0 + (i % 8) * pas;
         const bool attente = g.capture_pad == i;
-        const bool appui = (appuis() >> g.reglages.manette[i]) & 1;
+        const bool appui = (appuis() >> g.reglages.manette[g.pad_joueur][i]) & 1;
         if (i % 2 == 0) rect(cx - 6, y - 2, cx + 238, y + 20, VERT, 0.035f);
         texte(nom_bouton_switch(i), F_GRAS, cx, y + 1, attente ? AMBRE : appui ? VERT : BLANC, 1.f, 0.f, 0, 76);
         zone(D2D1::RectF(cx - 6, y - 2, cx + 78, y + 20), Z_PAD0 + i);   // le nom aussi : attendre l'entrée voulue
@@ -1448,7 +1517,7 @@ void page_manette() {
         zone(D2D1::RectF(b1 - 18, y, b1, y + 19), Z_PADD0 + i);
         zone(D2D1::RectF(b0 + 18, y, b1 - 18, y + 19), Z_PAD0 + i);
         g_sels.push_back({Z_PADG0 + i, Z_PADD0 + i, Z_PAD0 + i});
-        texte(attente ? L"…" : nom_entree(g.reglages.manette[i], e.famille), F_PETIT, (b0 + b1) / 2, y + 3,
+        texte(attente ? L"…" : nom_entree(g.reglages.manette[g.pad_joueur][i], e.famille), F_PETIT, (b0 + b1) / 2, y + 3,
               attente ? AMBRE : appui ? BLANC : VERT_PALE, 1.f, 0.f, 1, b1 - b0 - 40);
     }
     // par défaut, et ce qu'il faut savoir ; pendant une attente : le bouton qui attend, et comment lui donner une entrée
@@ -1460,6 +1529,7 @@ void page_manette() {
     wchar_t b[512];
     swprintf(b, 512, T(msg), attente ? nom_bouton_switch(g.capture_pad).c_str() : L"");
     texte_lignes(b, F_PETIT, PX0 + 164, PY1 - 44, PX1 - PX0 - 188, attente ? AMBRE : GRIS);
+    liste_joueurs();   // par-dessus le reste de l'onglet
 }
 
 // Case d'une touche : un clic, puis la touche voulue (lanceur.cpp : Z_TOUCHE0 + action, g.capture, WM_KEYDOWN).
@@ -1538,13 +1608,13 @@ void page_joueurs() {
         texte(v, F_BOUTON, x0 + badge / 2, y + 10, tenu ? 0x04140A : TEXTE, 1.f, 1.f, 1);
         swprintf(v, 96, T("jou_joueur"), j + 1);
         texte(v, F_PETIT, x0 + badge + 14, y + 5, tenu ? VERT : GRIS, 1.f, 2.f);
-        const std::wstring nom = tenu ? e.joueurs[j] : j == 0 ? T("jou_clavier") : T("jou_libre");
-        texte(nom, F_CORPS, x0 + badge + 14, y + 23, tenu ? BLANC : j == 0 ? TEXTE : AMBRE, 1.f, 0.f, 0,
+        const std::wstring nom = tenu ? e.joueurs[j] : e.gardes[j] ? T("jou_garde") : j == 0 ? T("jou_clavier") : T("jou_libre");
+        texte(nom, F_CORPS, x0 + badge + 14, y + 23, tenu ? BLANC : j == 0 && !e.gardes[j] ? TEXTE : AMBRE, 1.f, 0.f, 0,
               x1 - x0 - badge - 14 - fleches - 8);
         // ‹ › : échanger avec le joueur d'avant, d'après (rien à échanger aux bouts)
         const bool g_ok = j > 0, d_ok = j < nj - 1;
-        texte(L"‹", F_VALEUR, x1 - fleches + 18, y + 10, !g_ok ? GRIS : survol(zg) ? BLANC : VERT, g_ok ? 1.f : 0.35f, 0.f, 1);
-        texte(L"›", F_VALEUR, x1 - 20, y + 10, !d_ok ? GRIS : survol(zd) ? BLANC : VERT, d_ok ? 1.f : 0.35f, 0.f, 1);
+        texte(L"‹", F_VALEUR, x1 - fleches + 18, y + 13, !g_ok ? GRIS : survol(zg) ? BLANC : VERT, g_ok ? 1.f : 0.35f, 0.f, 1);
+        texte(L"›", F_VALEUR, x1 - 20, y + 13, !d_ok ? GRIS : survol(zd) ? BLANC : VERT, d_ok ? 1.f : 0.35f, 0.f, 1);
         zone(D2D1::RectF(x1 - fleches, y, x1 - fleches / 2, y + h), zg);
         zone(D2D1::RectF(x1 - fleches / 2, y, x1, y + h), zd);
         zone(D2D1::RectF(x0, y, x1 - fleches, y + h), zl);
@@ -1652,7 +1722,7 @@ void page_controles() {
                             L[i].actions[0] == K_LSL ? slsr[k] : sens[k]);
         }
         // bouton de la manette : réglé dans l'onglet Manette (A … − : une entrée ; sticks et croix : le texte fixe)
-        const std::wstring m = L[i].actions.size() == 1 ? nom_entree(g.reglages.manette[L[i].actions[0]], 0) : L[i].manette;
+        const std::wstring m = L[i].actions.size() == 1 ? nom_entree(g.reglages.manette[0][L[i].actions[0]], 0) : L[i].manette;
         texte(m, F_CORPS, c2, y + 1, TEXTE, 1.f, 0.f, 0, PX1 - 24 - c2);
         y += pas;
     }

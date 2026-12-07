@@ -235,12 +235,16 @@ const Texte TEXTES[] = {
     {"jou_clavier", L"Clavier (aucune manette)", L"Keyboard (no controller)"},
     {"jou_libre", L"Appuyez sur un bouton pour rejoindre", L"Press a button to join"},
     {"jou_rendre", L"TOUT RENDRE", L"RELEASE ALL"},
-    {"jou_note", L"Chaque manette rejoint à son premier appui, comme le premier joueur libre ; le jeu garde ces joueurs. "
-                 L"‹ › : échanger avec le joueur d'avant ou d'après. Clic sur un joueur : il rend sa manette. Le clavier "
-                 L"pilote toujours le joueur 1. Une manette branchée pendant la partie rejoint de même.",
-     L"Each controller joins on its first press, as the first free player; the game keeps these players. ‹ ›: swap "
-     L"with the previous or next player. Click a player: it releases its controller. The keyboard always drives "
-     L"player 1. A controller plugged in during the game joins the same way."},
+    {"jou_note", L"Chaque manette rejoint à son premier appui, comme le premier joueur libre. ‹ › : échanger avec le "
+                 L"joueur d'avant ou d'après. Clic sur un joueur : il rend sa manette. Les mêmes joueurs que dans le jeu "
+                 L"(F1 › Contrôles › Joueurs), gardés d'une partie à l'autre ; les boutons de chacun : onglet MANETTE. "
+                 L"Le clavier pilote toujours le joueur 1.",
+     L"Each controller joins on its first press, as the first free player. ‹ ›: swap with the previous or next "
+     L"player. Click a player: it releases its controller. The same players as in the game (F1 › Controls › "
+     L"Players), kept from one session to the next; each player's buttons: CONTROLLER tab. The keyboard always "
+     L"drives player 1."},
+    {"jou_garde", L"Manette débranchée (gardée)", L"Controller unplugged (kept)"},
+    {"jou_toutes", L"Toutes les manettes", L"All controllers"},
     {"jou_note_un", L"Joueurs en local : 1. Toutes les manettes et le clavier pilotent le joueur 1, comme avant le co-op.",
      L"Local players: 1. Every controller and the keyboard drive player 1, as before co-op."},
     {"jou_sans_sdl", L"Manettes non lues : SDL3.dll introuvable (outils\\sdl3). Dans le jeu, chaque manette rejoint à son premier appui.",
@@ -268,8 +272,6 @@ const Texte TEXTES[] = {
      L"The mouse becomes the right Joy-Con 2 lying on the desk: the game switches to mouse aiming by itself. In this "
      L"mode the game puts boost and brake on the right stick (up, down), tilt on the left stick (left, right). F9 "
      L"releases the cursor, a click in the game takes it back. Applies the next time the game starts."},
-    {"pad_branchee", L"Manette : %ls", L"Controller: %ls"},
-    {"pad_autres", L"  (+ %d autre(s))", L"  (+ %d more)"},
     {"pad_aucune", L"Aucune manette branchée : cliquez sur un bouton (dessin ou liste), puis sur celui du dessin qui doit "
                    L"le faire ; s'il était pris, ils échangent. ‹ › : autres entrées. Valable au prochain lancement.",
      L"No controller connected: click a button (drawing or list), then the one on the drawing that should do it; if it "
@@ -286,10 +288,11 @@ const Texte TEXTES[] = {
      L"drawing that should do it. ‹ ›: other inputs."},
 #endif
     {"pad_note", L"Cliquez sur un bouton (dessin ou liste), puis appuyez sur celui de la manette qui doit le faire, ou "
-                 L"cliquez-le sur le dessin ; s'il était pris, ils échangent. ‹ › : autres entrées. Valable au prochain "
-                 L"lancement.",
+                 L"cliquez-le sur le dessin ; s'il était pris, ils échangent. ‹ › : autres entrées. Chaque joueur a "
+                 L"les siens (bandeau du haut). Valable au prochain lancement ; dans le jeu : F1 › Contrôles › Manette.",
      L"Click a button (drawing or list), then press the controller button that should do it, or click it on the "
-     L"drawing; if it was in use, they swap. ‹ ›: other inputs. Applies at the next game launch."},
+     L"drawing; if it was in use, they swap. ‹ ›: other inputs. Each player has their own (top bar). Applies at the "
+     L"next game launch; in game: F1 › Controls › Controller."},
     // pendant une attente (%ls : le bouton de la Switch qui attend) : manette branchée, ou pas (clic sur le dessin)
     {"pad_attente", L"%ls : appuyez sur le bouton de la manette qui doit le faire, ou cliquez-le sur le dessin.  Échap "
                     L"ou un clic ailleurs : annuler.",

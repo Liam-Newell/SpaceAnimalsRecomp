@@ -80,6 +80,19 @@ struct Settings {
     static constexpr int PAD_NB = 16;   // boutons K_A … K_RIGHT (les sticks restent les sticks)
     uint8_t pad[PAD_NB] = {P_EST, P_SUD, P_NORD, P_OUEST, P_EPAULE_G, P_EPAULE_D, P_GACHETTE_G, P_GACHETTE_D,
                            P_START, P_BACK, P_STICK_G, P_STICK_D, P_HAUT, P_BAS, P_GAUCHE, P_DROITE};
+    // Co-op local : boutons des manettes des joueurs 2 à 4 (clés p2_pad_a … p4_pad_right ; pad est celle du joueur 1),
+    // chacun les siens, la disposition par défaut tant qu'ils n'ont rien changé (pad_de)
+    uint8_t pad_joueurs[3][PAD_NB] = {
+        {P_EST, P_SUD, P_NORD, P_OUEST, P_EPAULE_G, P_EPAULE_D, P_GACHETTE_G, P_GACHETTE_D, P_START, P_BACK, P_STICK_G,
+         P_STICK_D, P_HAUT, P_BAS, P_GAUCHE, P_DROITE},
+        {P_EST, P_SUD, P_NORD, P_OUEST, P_EPAULE_G, P_EPAULE_D, P_GACHETTE_G, P_GACHETTE_D, P_START, P_BACK, P_STICK_G,
+         P_STICK_D, P_HAUT, P_BAS, P_GAUCHE, P_DROITE},
+        {P_EST, P_SUD, P_NORD, P_OUEST, P_EPAULE_G, P_EPAULE_D, P_GACHETTE_G, P_GACHETTE_D, P_START, P_BACK, P_STICK_G,
+         P_STICK_D, P_HAUT, P_BAS, P_GAUCHE, P_DROITE}};
+    // Co-op local : manette de chaque joueur (clés player1_controller … player4_controller, section [players]),
+    // écrites par le jeu (input.cpp) et le launcher (manette.cpp) dès qu'un joueur change de manette : chacun reprend
+    // les joueurs de l'autre. Identité de la manette (chemin du périphérique, sinon « nom#rang ») ; vide : libre.
+    std::string players[4];
     // Économie de mémoire (depuis la 1.0.3) : mémoire du jeu engagée à la demande (memory.cpp) et pools du jeu importés
     // par fenêtres (vk_render.cpp). false : comportement des versions 1.0.0 à 1.0.2 (tout engagé à la réservation,
     // pools importés en entier, tous au premier calcul à mémoire globale) : recours si un joueur a un problème.
@@ -157,6 +170,12 @@ constexpr int kNbLanguages = (int)(sizeof kLanguages / sizeof kLanguages[0]);
 inline const char* const kModesDlss[6] = {"off", "dlaa", "quality", "balanced", "performance", "ultra_performance"};
 inline const char* const kModesFsr[6] = {"off", "native", "quality", "balanced", "performance", "ultra_performance"};
 
+// boutons de la manette du joueur j (0 à 3)
+inline const uint8_t* pad_de(const Settings& s, int j) { return j <= 0 ? s.pad : s.pad_joueurs[j > 3 ? 2 : j - 1]; }
+inline uint8_t* pad_de(Settings& s, int j) { return j <= 0 ? s.pad : s.pad_joueurs[j > 3 ? 2 : j - 1]; }
+// préfixe des clés des boutons du joueur j : « pad_ », « p2_pad_ »…
+inline std::string prefixe_pad(int j) { return j <= 0 ? std::string("pad_") : "p" + std::to_string(j + 1) + "_pad_"; }
+
 const Settings& settings();
 void settings_init(int argc, char** argv);   // à appeler tôt dans main(), après l'ouverture du journal
 // Code de langue rendu au jeu (nn::oe::GetDesiredLanguage) : réglage, ou langue de Windows si « auto »
@@ -168,6 +187,11 @@ Settings& settings_vivants();
 // Lignes « clé = valeur » de recomp.ini pour ces réglages (settings_ecrire.cpp) : toutes celles que le menu et le
 // launcher changent, touches (key_…) et boutons (pad_…) compris.
 std::vector<std::pair<std::string, std::string>> settings_lignes(const Settings& s);
+// clé de la manette du joueur j (0 à 3) : « player1_controller »…
+std::string cle_joueur(int j);
+// groupe d'une clé, écrit d'un bloc par le menu : « key_ », « pad_ », « p2_pad_ »… « player » (manettes des joueurs),
+// sinon la clé elle-même
+std::string groupe_cle(const std::string& k);
 // `contenu` (le texte de recomp.ini) avec ces clés : chaque ligne « clé = … » est remplacée, une clé absente est
 // ajoutée à la fin (touches et boutons sous leur section, comme le launcher) ; commentaires, ordre et fins de ligne
 // gardés.
