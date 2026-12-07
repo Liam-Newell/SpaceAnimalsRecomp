@@ -1,6 +1,8 @@
 // Service HLE des entrées (hid) : ressource d'applet et sa mémoire partagée, que le SDK lit
 // directement. On y présente une manette Pro (style FullKey) connectée en joueur 1, alimentée à
-// 60 Hz par le clavier et une manette XInput de l'hôte (input.cpp).
+// 60 Hz par le clavier et les manettes de l'hôte (input.cpp). Co-op local (réglage local_players) : les joueurs 2 à 4
+// (Npad No2 à No4) sont connectés tant qu'une manette de l'hôte les tient, dans un style que le jeu accepte
+// (style_autres) ; l'applet « manettes » du jeu (nn::hid::ShowControllerSupport) répond avec ces joueurs.
 //
 // Disposition de la mémoire partagée (lue dans NpadSharedMemoryAccessor::Attach du SDK 21, identique
 // à celle de la Switch 1 pour les Npad) :
@@ -24,8 +26,10 @@
 #include "settings.h"
 #include "svc_util.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstring>
 #include <mutex>
 #include <set>
 #include <thread>
@@ -71,14 +75,38 @@ std::shared_ptr<KObject>& hid_shmem() {
 
 std::atomic<uint32_t> g_hold_type{1};   // NpadJoyHoldType : 0 vertical, 1 horizontal
 
+// Style des joueurs 2 à 4 (co-op local) : une manette Pro si le jeu l'accepte (ou n'a encore rien dit), sinon une paire
+// de Joy-Con ordinaire, que le jeu demande dans certains modes et sans laquelle il refuse la manette sans rien dire
+// (voir style_npad) ; jamais le style souris (bit 12), réservé au joueur 1.
+uint32_t style_autres() {
+    const uint32_t a = g_styles_acceptes.load();
+    if (!a || (a & STYLE_FULLKEY)) return STYLE_FULLKEY;
+    if (a & (STYLE_JOYDUAL | STYLE_JOYDUAL2)) return STYLE_JOYDUAL;
+    return STYLE_FULLKEY;
+}
+
+// Événement « styles des Npad changés » (AcquireNpadStyleSetUpdateEventHandle, commande 106) : signalé quand un joueur
+// se connecte ou se déconnecte, pour que le jeu relise les Npad.
+Event& evenement_styles() {
+    static Event e(false, "hid:106 (styles des Npad)");
+    return e;
+}
+
 template <class T>
 void st(uint8_t* p, T v) { __atomic_store_n((T*)p, v, __ATOMIC_RELEASE); }
 template <class T>
 T ld(const uint8_t* p) { return __atomic_load_n((const T*)p, __ATOMIC_ACQUIRE); }
 
-void write_static(uint8_t* m) {
-    uint8_t* n = m + NPAD_BASE;   // joueur 1
-    st<uint32_t>(n + 0x00, style_npad());
+// Npad du joueur `joueur` (0 : No1 … 3 : No4)
+uint8_t* npad(uint8_t* m, int joueur) { return m + NPAD_BASE + (uint64_t)joueur * NPAD_STRIDE; }
+
+// Manette connectée : joueur 1 (style_npad, et NpadCondition), ou joueurs 2 à 4 (style_autres) ; les deux LIFO
+// (FullKey et JoyDual) prêts : push_npad écrit dans les deux pour une paire de Joy-Con
+void write_static(uint8_t* m, int joueur = 0) {
+    uint8_t* n = npad(m, joueur);
+    const uint32_t style = joueur ? style_autres() : style_npad();
+    const bool dual = joueur ? style == STYLE_JOYDUAL : joycon2();
+    st<uint32_t>(n + 0x00, style);
     st<uint32_t>(n + 0x04, 0);            // assignation : double
     st<uint32_t>(n + 0x08, 0);            // couleurs FullKey : valides
     st<uint32_t>(n + 0x0c, 0x2d2d2d);     // corps
@@ -89,10 +117,11 @@ void write_static(uint8_t* m) {
     st<uint32_t>(n + 0x20, 0x2d2d2d);
     st<uint32_t>(n + 0x24, 0xe6e6e6);
     st<uint64_t>(n + LIFO_FULLKEY + 8, LIFO_N);
-    if (joycon2()) st<uint64_t>(n + LIFO_JOYDUAL + 8, LIFO_N);
-    st<uint32_t>(n + 0x4188, joycon2() ? DEVICE_JOYDUAL : DEVICE_FULLKEY);
+    if (dual || joueur) st<uint64_t>(n + LIFO_JOYDUAL + 8, LIFO_N);
+    st<uint32_t>(n + 0x4188, dual ? DEVICE_JOYDUAL : DEVICE_FULLKEY);
     st<uint64_t>(n + 0x4190, (1u << 13) | (1u << 14) | (1u << 15));   // utilise +, -, croix
     for (int i = 0; i < 3; i++) st<uint32_t>(n + 0x419c + 4 * i, 4);   // batteries pleines
+    if (joueur) return;
     uint8_t* c = m + NPAD_COND;
     st<uint32_t>(c + 0x0, 0);             // dernier actif : No1
     st<uint8_t>(c + 0x4, 1);
@@ -123,27 +152,43 @@ void lifo_push(uint8_t* L, uint64_t sample, const HostPad& p, uint32_t attr) {
     st<uint64_t>(L + 0x18, std::min<uint64_t>(count + 1, LIFO_N - 1));
 }
 
-// état du joueur 1 dans le LIFO FullKey, et dans le LIFO JoyDual pour la paire de Joy-Con 2 ; style présenté tenu à
-// jour (il suit les styles acceptés par le jeu)
-void push_npad(uint8_t* m, uint64_t sample, const HostPad& p) {
-    uint8_t* n = m + NPAD_BASE;
-    if (joycon2()) {
-        const uint32_t s = style_npad();
+// état d'un joueur dans le LIFO FullKey, et dans le LIFO JoyDual pour une paire de Joy-Con ; style présenté tenu à
+// jour (il suit les styles acceptés par le jeu : style_npad pour le joueur 1 en mode souris, style_autres pour les
+// joueurs 2 à 4)
+void push_npad(uint8_t* m, uint64_t sample, const HostPad& p, int joueur = 0) {
+    uint8_t* n = npad(m, joueur);
+    if (joueur || joycon2()) {
+        const uint32_t s = joueur ? style_autres() : style_npad();
         if (ld<uint32_t>(n) != s) {
             st<uint32_t>(n, s);
-            HLOG("hid", "player 1 now shown as %s (styles accepted by the game: 0x%x)",
+            st<uint32_t>(n + 0x4188, s == STYLE_FULLKEY ? DEVICE_FULLKEY : DEVICE_JOYDUAL);
+            HLOG("hid", "player %d now shown as %s (styles accepted by the game: 0x%x)", joueur + 1,
                  s == STYLE_JOYDUAL2 ? "a Joy-Con 2 pair with mouse (joycon-dual-ms)"
                  : s == STYLE_JOYDUAL ? "a Joy-Con pair (joycon-dual)" : "a Pro controller",
                  g_styles_acceptes.load());
+            kernel_signal(evenement_styles().obj.get(), true);
         }
-        lifo_push(n + LIFO_JOYDUAL, sample, p, ATTR_JOYDUAL);
+        if (s != STYLE_FULLKEY) lifo_push(n + LIFO_JOYDUAL, sample, p, ATTR_JOYDUAL);
     }
     lifo_push(n + LIFO_FULLKEY, sample, p, ATTR_CONNECTE);
+}
+
+// Joueur 2 à 4 dont la manette est partie : aucun style, aucun périphérique, et un dernier état « déconnecté »
+void disconnect_npad(uint8_t* m, uint64_t sample, int joueur) {
+    uint8_t* n = npad(m, joueur);
+    st<uint32_t>(n + 0x00, 0);
+    st<uint32_t>(n + 0x4188, 0);
+    lifo_push(n + LIFO_FULLKEY, sample, HostPad{}, 0);
+    lifo_push(n + LIFO_JOYDUAL, sample, HostPad{}, 0);
 }
 
 void input_thread() {
     uint64_t sample = 0, last_buttons = ~0ull;
     int last_xinput = -1;
+    // joueurs 2 à 4 : connectés ou non, et leurs numéros d'échantillon (consécutifs pour chaque Npad, comme l'exige le
+    // SDK, y compris à travers une déconnexion)
+    bool connectes[HOST_MAX_PLAYERS] = {};
+    uint64_t samples[HOST_MAX_PLAYERS] = {};
     // RECOMP_INPUT_LOG=1 : chaque changement de boutons et chaque (dé)connexion de la manette XInput
     static const bool input_log = getenv("RECOMP_INPUT_LOG") != nullptr;
     auto next = std::chrono::steady_clock::now();
@@ -155,6 +200,22 @@ void input_thread() {
         HostPad p = host_poll_input();
         st<uint32_t>(m + NPAD_COND + 0x8, g_hold_type.load());
         push_npad(m, ++sample, p);
+        bool change = false;
+        for (int j = 1; j < HOST_MAX_PLAYERS; j++) {
+            HostPad pj;
+            const bool on = host_player_input(j, &pj);
+            if (on != connectes[j]) {
+                change = true;
+                connectes[j] = on;
+                if (on) write_static(m, j);
+                else disconnect_npad(m, ++samples[j], j);
+                HLOG("hid", "player %d %s", j + 1,
+                     !on ? "disconnected"
+                     : style_autres() == STYLE_JOYDUAL ? "connected as a Joy-Con pair" : "connected as a Pro controller");
+            }
+            if (on) push_npad(m, ++samples[j], pj, j);
+        }
+        if (change) kernel_signal(evenement_styles().obj.get(), true);
         if (p.buttons != last_buttons && (g_verbose >= 2 || input_log))
             HLOG("hid", "buttons 0x%llx, sticks (%d,%d) (%d,%d)", (unsigned long long)p.buttons, p.lx, p.ly,
                  p.rx, p.ry);
@@ -188,13 +249,32 @@ std::shared_ptr<Service> make_applet_resource() {
     });
 }
 
-// commandes connues qui renvoient un handle d'événement (copie)
-const std::set<uint32_t> k_event_cmds = {40, 106, 211, 309, 525, 1001};
+// commandes connues qui renvoient un handle d'événement (copie) ; 106 (AcquireNpadStyleSetUpdateEventHandle) a le sien
+const std::set<uint32_t> k_event_cmds = {40, 211, 309, 525, 1001};
 
 std::shared_ptr<Service> make_hid(const char* n) {
     return svc(n, [](Request& r) {
         if (r.cmd == 0) {   // CreateAppletResource(aruid)
             r.out_objects.push_back(make_applet_resource());
+            return true;
+        }
+        if (r.cmd == 106) {   // AcquireNpadStyleSetUpdateEventHandle(aruid, Npad, …) : connexions des joueurs
+            r.out_copy.push_back(evenement_styles().copy());
+            return true;
+        }
+        if (r.cmd == 107 && r.in_size >= 4) {   // DisconnectNpad(Npad, aruid) : la manette de ce joueur le quitte
+            const uint32_t id = r.arg<uint32_t>(0);
+            if (id >= 1 && id < (uint32_t)HOST_MAX_PLAYERS) host_player_leave((int)id);
+            else HLOG("hid", "DisconnectNpad(0x%x): kept", id);
+            r.out.assign(0x40, 0);
+            return true;
+        }
+        if (r.cmd == 125 && r.in_size >= 8) {   // SwapNpadAssignment(Npad, Npad, aruid) : le jeu échange deux joueurs
+            const uint32_t a = r.arg<uint32_t>(0), b = r.arg<uint32_t>(4);
+            if (a < (uint32_t)HOST_MAX_PLAYERS && b < (uint32_t)HOST_MAX_PLAYERS) host_player_swap((int)a, (int)b);
+            else HLOG("hid", "SwapNpadAssignment(0x%x, 0x%x): kept", a, b);
+            kernel_signal(evenement_styles().obj.get(), true);
+            r.out.assign(0x40, 0);
             return true;
         }
         if (k_event_cmds.count(r.cmd)) {
@@ -256,11 +336,37 @@ std::shared_ptr<Service> make_hid(const char* n) {
 // nn::hid::SendVibrationValue(const VibrationDeviceHandle&, const VibrationValue&) : appelée par le jeu (vibrations
 // HD, dont celles tirées du son par nn::hid::VibrationConverter). La poignée vient de GetVibrationDeviceHandles
 // (code du SDK) : { style, joueur, côté, - } ; la valeur : { amplitude basse, fréquence basse, amplitude haute,
-// fréquence haute } en flottants. Remplacée par une fonction native : la vibration va à la manette de l'hôte.
+// fréquence haute } en flottants. Remplacée par une fonction native : la vibration va à la manette de l'hôte du joueur
+// visé (Npad No1 à No4 ; 0x20, portable : joueur 1).
 void send_vibration_value(CPUState* ctx) {
     const uint8_t* h = (const uint8_t*)ctx->x[0];
     const float* v = (const float*)ctx->x[1];
-    if (h && v) host_set_vibration(h[2] == 1 ? 1 : 0, v[0], v[1], v[2], v[3]);
+    if (!h || !v) return;
+    const int joueur = h[1] == 0x20 ? 0 : h[1];
+    if (joueur < HOST_MAX_PLAYERS) host_set_vibration(joueur, h[2] == 1 ? 1 : 0, v[0], v[1], v[2], v[3]);
+}
+
+// nn::hid::ShowControllerSupport(ControllerSupportResultInfo*, const ControllerSupportArg&) : l'applet « manettes » de
+// la console (choix du nombre de joueurs, une manette chacun), lancée par le SDK au travers des services d'applets de
+// bibliothèque, qui n'existent pas ici. Sa réponse à la place : les joueurs connectés (host_players_connected : le
+// joueur 1, puis chaque manette jointe), au plus player_count_max, et le Npad No1 choisi. ControllerSupportArg :
+// { s8 player_count_min, s8 player_count_max, … } ; ControllerSupportResultInfo : { s8 player_count, -, u32 Npad choisi
+// (+4) }. Comme kart-recomp (host/overrides.cpp) : moins de joueurs que demandé n'est pas une erreur, le jeu le dit
+// lui-même (une manette rejoint à son premier appui ; l'applet peut être rouverte).
+void show_controller_support(CPUState* ctx) {
+    uint8_t* info = (uint8_t*)ctx->x[0];
+    const int8_t* arg = (const int8_t*)ctx->x[1];
+    const int min = arg ? arg[0] : 0, max = arg ? arg[1] : 0;
+    int n = host_players_connected();
+    if (max > 0) n = std::min(n, max);
+    HLOG("hid", "controller applet (nn::hid::ShowControllerSupport), %d to %d players: %d%s", min, max, n,
+         n < min ? " (fewer than asked: a controller joins on its first press)" : "");
+    if (info) {
+        info[0] = (uint8_t)(int8_t)n;
+        const uint32_t no1 = 0;
+        memcpy(info + 4, &no1, 4);
+    }
+    ctx->x[0] = 0;   // nn::Result : succès
 }
 
 struct Registrar {
@@ -276,6 +382,9 @@ void hle_hid_init() {
     if (override_export("_ZN2nn3hid18SendVibrationValueERKNS0_21VibrationDeviceHandleERKNS0_14VibrationValueE",
                         send_vibration_value))
         HLOG("hle", "rumble: nn::hid::SendVibrationValue → host controller");
+    if (override_export("_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoERKNS0_20ControllerSupportArgE",
+                        show_controller_support))
+        HLOG("hle", "controller applet: nn::hid::ShowControllerSupport → players joined on the host (local co-op)");
 }
 
 }  // namespace hos

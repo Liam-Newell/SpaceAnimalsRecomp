@@ -1,0 +1,318 @@
+// Essai du co-op local (runtime/os/input.cpp et svc_hid.cpp), sans le jeu : input.cpp et svc_hid.cpp sont inclus tels
+// quels, SDL est remplacé par de fausses manettes (fonctions de sdl:: remplacées), le noyau et le journal par des
+// bouchons. Compilé et lancé par essai_coop.py ; imprime « tout passe » si tout est bon.
+//
+// Scénarios : une manette rejoint comme joueur 1 à son premier appui (qui passe tout de suite) ; une deuxième comme
+// joueur 2 (son appui ne passe qu'une fois relâché) ; la même manette vue deux fois (Steam Input) ne rejoint pas ;
+// vibrations envoyées à la manette du joueur visé ; DisconnectNpad (host_player_leave) puis retour au prochain appui ;
+// manette débranchée ; local_players = 1 (toutes les manettes au joueur 1) ; Npad No2 dans la mémoire partagée de hid
+// (style, LIFO FullKey, numéros d'échantillon consécutifs, déconnexion) ; applet « manettes » (ShowControllerSupport).
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+#include <thread>
+
+#include "os/input.cpp"
+#include "os/svc_hid.cpp"
+
+// ---------------------------------------------------------------- bouchons de l'hôte
+#ifndef _WIN32
+// Linux : clavier tenu par SDL (lu seulement avec le focus, jamais ici)
+extern "C" const bool* SDL_GetKeyboardState(int* n) {
+    if (n) *n = 0;
+    return nullptr;
+}
+#endif
+namespace hos {
+int g_verbose = 0;
+void logf(const char* tag, const char* fmt, ...) {
+    va_list a;
+    va_start(a, fmt);
+    printf("  [%s] ", tag);
+    vprintf(fmt, a);
+    printf("\n");
+    va_end(a);
+}
+Settings g_reglages;
+const Settings& settings() { return g_reglages; }
+// fenêtre sans le focus (manettes lues avec RECOMP_BACKGROUND_INPUT), sauf pour l'essai du clavier et de la souris
+bool g_focus = false;
+uint32_t g_souris = 0;
+bool gfx_window_focused() { return g_focus; }
+uint32_t kbm_mouse_buttons() { return g_souris; }
+namespace menu {
+void manette(uint32_t, int32_t, int32_t) {}
+bool masquer(bool) { return false; }
+bool ouvert() { return false; }
+}  // namespace menu
+// noyau : une mémoire partagée en mémoire ordinaire, des événements comptés
+struct Faux : KObject {
+    std::vector<uint8_t> octets;
+    int signaux = 0;
+    const char* kind() const override { return "faux"; }
+};
+Faux* faux(KObject* o) { return static_cast<Faux*>(o); }
+uint32_t kernel_create_shared_memory(uint64_t size, std::shared_ptr<KObject>* out) {
+    auto f = std::make_shared<Faux>();
+    f->octets.assign(size, 0);
+    *out = f;
+    return 1;
+}
+uint8_t* kernel_shmem_ptr(KObject* o) { return o ? faux(o)->octets.data() : nullptr; }
+uint32_t kernel_create_event(std::shared_ptr<KObject>* out, bool, const char*) {
+    *out = std::make_shared<Faux>();
+    return 2;
+}
+void kernel_signal(KObject* ev, bool on) {
+    if (on) faux(ev)->signaux++;
+}
+uint32_t kernel_new_handle(std::shared_ptr<KObject>) { return 3; }
+void register_service(const std::string&, ServiceFactory) {}
+void Service::stub(Request&) {}
+bool override_export(const char*, RecompFn) { return false; }
+}  // namespace hos
+
+// ---------------------------------------------------------------- fausses manettes SDL
+namespace {
+using namespace hos;
+
+struct Fausse {
+    sdl::JoystickID id;
+    bool branchee = true, boutons[32] = {};
+    uint16_t vib_bas = 0, vib_haut = 0;
+    int voyant = -1;
+};
+Fausse g_fausses[3] = {{11}, {22}, {33}};
+Fausse* fausse(sdl::Gamepad* g) { return reinterpret_cast<Fausse*>(g); }
+
+void installer_sdl() {
+    sdl::PumpEvents = [] {};
+    sdl::UpdateGamepads = [] {};
+    sdl::GetError = [] { return ""; };
+    sdl::GetGamepads = [](int* n) {
+        auto* ids = (sdl::JoystickID*)malloc(sizeof(sdl::JoystickID) * 3);
+        *n = 0;
+        for (auto& f : g_fausses)
+            if (f.branchee) ids[(*n)++] = f.id;
+        return ids;
+    };
+    sdl::Free = free;
+    sdl::OpenGamepad = [](sdl::JoystickID id) -> sdl::Gamepad* {
+        for (auto& f : g_fausses)
+            if (f.id == id) return reinterpret_cast<sdl::Gamepad*>(&f);
+        return nullptr;
+    };
+    sdl::CloseGamepad = [](sdl::Gamepad*) {};
+    sdl::GamepadConnected = [](sdl::Gamepad* g) { return fausse(g)->branchee; };
+    sdl::GetGamepadButton = [](sdl::Gamepad* g, int b) { return b >= 0 && b < 32 && fausse(g)->boutons[b]; };
+    sdl::GetGamepadAxis = [](sdl::Gamepad*, int) -> int16_t { return 0; };
+    sdl::RumbleGamepad = [](sdl::Gamepad* g, uint16_t b, uint16_t h, uint32_t) {
+        fausse(g)->vib_bas = b, fausse(g)->vib_haut = h;
+        return true;
+    };
+    sdl::GetGamepadName = [](sdl::Gamepad* g) {
+        static char noms[3][16];
+        const int i = (int)(fausse(g) - g_fausses);
+        snprintf(noms[i], sizeof noms[i], "manette %c", 'A' + i);
+        return (const char*)noms[i];
+    };
+    sdl::GetGamepadType = [](sdl::Gamepad*) { return 3; };
+    sdl::SetGamepadPlayerIndex = [](sdl::Gamepad* g, int j) {
+        fausse(g)->voyant = j;
+        return true;
+    };
+    g_sdl = true;
+    std::call_once(g_once, [] {});   // pas d'init() : ni SDL3.dll ni XInput
+    suivre_pads();
+}
+
+int g_echecs = 0;
+void verifier(bool ok, const char* quoi) {
+    printf("%s %s\n", ok ? "ok    " : "ÉCHEC ", quoi);
+    if (!ok) g_echecs++;
+}
+
+// une lecture des entrées, après l'attente de la détection des doubles (MIROIR_MS)
+HostPad lire() {
+    std::this_thread::sleep_for(std::chrono::milliseconds(MIROIR_MS + 20));
+    host_poll_input();
+    std::this_thread::sleep_for(std::chrono::milliseconds(MIROIR_MS + 20));
+    return host_poll_input();
+}
+HostPad joueur(int j) {
+    HostPad p;
+    if (!host_player_input(j, &p)) p.xinput = false;
+    return p;
+}
+bool present(int j) {
+    HostPad p;
+    return host_player_input(j, &p);
+}
+// SDL : SOUTH 0, EAST 1, WEST 2, NORTH 3 ; disposition par défaut : EAST = A, SOUTH = B, NORTH = X, WEST = Y
+constexpr int SUD = 0, EST = 1, OUEST = 2, NORD = 3;
+
+}  // namespace
+
+int main() {
+    setvbuf(stdout, nullptr, _IONBF, 0);
+#ifdef _WIN32
+    _putenv("RECOMP_BACKGROUND_INPUT=1");
+#else
+    setenv("RECOMP_BACKGROUND_INPUT", "1", 1);
+#endif
+    g_reglages.local_players = 4;
+    installer_sdl();
+    Fausse &A = g_fausses[0], &B = g_fausses[1], &C = g_fausses[2];
+
+    HostPad p1 = lire();
+    verifier(p1.buttons == 0 && !present(1) && host_players_connected() == 1, "sans appui : personne n'a rejoint");
+
+    A.boutons[EST] = true;
+    p1 = host_poll_input();   // sans attendre la détection des doubles
+    verifier((p1.buttons & BTN_A) != 0, "joueur 1 sans manette : le premier appui de A passe tout de suite");
+    p1 = lire();
+    verifier((p1.buttons & BTN_A) && !present(1) && A.voyant == 0, "A rejoint comme joueur 1, son appui passe");
+    A.boutons[EST] = false;
+
+    B.boutons[SUD] = true;
+    p1 = lire();
+    verifier(present(1) && joueur(1).buttons == 0 && !(p1.buttons & BTN_B) && B.voyant == 1,
+             "B rejoint comme joueur 2, son appui retenu, rien au joueur 1");
+    verifier(host_players_connected() == 2, "applet « manettes » : 2 joueurs");
+    B.boutons[SUD] = false;
+    lire();
+    B.boutons[NORD] = true;
+    p1 = lire();
+    verifier((joueur(1).buttons & BTN_X) && !(p1.buttons & BTN_X), "B relâché puis X : X au joueur 2 seulement");
+    B.boutons[NORD] = false;
+
+    // C appuie en même temps que A, la même chose : la même manette vue deux fois
+    A.boutons[OUEST] = C.boutons[OUEST] = true;
+    p1 = lire();
+    verifier(!present(2) && (p1.buttons & BTN_Y) && C.voyant == -1, "C, copie de A (Steam Input), ne rejoint pas");
+    A.boutons[OUEST] = C.boutons[OUEST] = false;
+    lire();
+    C.boutons[SUD] = true;
+    lire();
+    verifier(present(2), "C appuie seul : rejoint comme joueur 3");
+    C.boutons[SUD] = false;
+    lire();
+
+    host_set_vibration(1, 0, 0.8f, 160.0f, 0.0f, 320.0f);
+    lire();
+    verifier(B.vib_bas > 0 && A.vib_bas == 0 && C.vib_bas == 0, "vibration du joueur 2 : manette B seulement");
+    host_set_vibration(1, 0, 0.0f, 160.0f, 0.0f, 320.0f);
+    lire();
+
+    B.boutons[NORD] = true;
+    lire();
+    host_player_leave(1);
+    lire();
+    verifier(!present(1) && host_players_connected() == 1, "DisconnectNpad : B quitte le joueur 2");
+    B.boutons[NORD] = false;
+    lire();
+    verifier(!present(1), "B relâché : ne rejoint pas sans nouvel appui");
+    B.boutons[SUD] = true;
+    lire();
+    verifier(present(1), "nouvel appui de B : rejoint comme joueur 2 (le plus petit libre)");
+    B.boutons[SUD] = false;
+    lire();
+
+    A.branchee = false;
+    suivre_pads();
+    p1 = lire();
+    // (le joueur 1 compte toujours pour l'applet : le clavier le pilote sans manette)
+    verifier(present(1) && present(2) && host_players_connected() == 3 && p1.buttons == 0,
+             "A débranchée : joueur 1 libre, 2 et 3 gardés");
+    B.boutons[NORD] = true;   // joueur 1 sans manette : B (joueur 2) ne le pilote pas
+    p1 = lire();
+    verifier(!(p1.buttons & BTN_X) && (joueur(1).buttons & BTN_X), "joueur 1 libre : le joueur 2 garde sa manette");
+    B.boutons[NORD] = false;
+    lire();
+    A.branchee = true;
+    suivre_pads();
+    A.boutons[EST] = true;
+    p1 = host_poll_input();
+    verifier((p1.buttons & BTN_A) != 0, "A rebranchée : son premier appui pilote le joueur 1 tout de suite");
+    p1 = lire();
+    verifier((p1.buttons & BTN_A) && host_players_connected() == 3, "A rebranchée : rejoint comme joueur 1");
+    A.boutons[EST] = false;
+    lire();
+
+    // joueur 1 : clavier, souris (mode souris) et sa manette en même temps, comme avant ; rien au joueur 2
+    g_focus = true;
+    g_souris = 1u << Settings::M_GAUCHE;   // clic gauche : R par défaut
+    A.boutons[EST] = true;
+    p1 = lire();
+    verifier((p1.buttons & BTN_A) && (p1.buttons & BTN_R) && !(joueur(1).buttons & BTN_R),
+             "joueur 1 : souris et manette ensemble (host_poll_input), rien au joueur 2");
+    g_focus = false, g_souris = 0;
+    A.boutons[EST] = false;
+    lire();
+
+    // le jeu échange les joueurs 1 et 2 (SwapNpadAssignment) : chacun prend la manette de l'autre
+    host_player_swap(0, 1);
+    A.boutons[OUEST] = true;
+    p1 = lire();
+    verifier((joueur(1).buttons & BTN_Y) && !(p1.buttons & BTN_Y), "échange 1-2 : A pilote maintenant le joueur 2");
+    A.boutons[OUEST] = false;
+    B.boutons[NORD] = true;
+    p1 = lire();
+    verifier((p1.buttons & BTN_X) && !(joueur(1).buttons & BTN_X), "échange 1-2 : B pilote maintenant le joueur 1");
+    B.boutons[NORD] = false;
+    host_player_swap(0, 1);
+    lire();
+
+    // ---- svc_hid.cpp : Npad No2 dans la mémoire partagée
+    uint8_t* m = kernel_shmem_ptr(hid_shmem().get());
+    uint8_t* n2 = npad(m, 1);
+    g_styles_acceptes = STYLE_FULLKEY | STYLE_JOYDUAL;
+    write_static(m, 1);
+    HostPad etat;
+    etat.buttons = BTN_X;
+    push_npad(m, 1, etat, 1);
+    push_npad(m, 2, etat, 1);
+    const uint8_t* L = n2 + LIFO_FULLKEY;
+    const uint64_t queue = ld<uint64_t>(L + 0x10);
+    const uint8_t* e = L + 0x20 + queue * LIFO_ENTRY + 8;
+    uint64_t echantillon, boutons;
+    uint32_t attr;
+    memcpy(&echantillon, e, 8), memcpy(&boutons, e + 8, 8), memcpy(&attr, e + 0x20, 4);
+    verifier(ld<uint32_t>(n2) == STYLE_FULLKEY && ld<uint32_t>(n2 + 0x4188) == DEVICE_FULLKEY,
+             "Npad No2 : manette Pro (le jeu accepte FullKey)");
+    verifier(echantillon == 2 && boutons == BTN_X && attr == ATTR_CONNECTE && ld<uint64_t>(L + 0x18) == 2,
+             "Npad No2 : LIFO FullKey, échantillons consécutifs, connecté");
+    const int avant = faux(evenement_styles().obj.get())->signaux;
+    g_styles_acceptes = STYLE_JOYDUAL;   // un mode du jeu qui ne prend que des paires de Joy-Con
+    push_npad(m, 3, etat, 1);
+    verifier(ld<uint32_t>(n2) == STYLE_JOYDUAL && ld<uint32_t>(n2 + 0x4188) == DEVICE_JOYDUAL &&
+                 ld<uint64_t>(n2 + LIFO_JOYDUAL + 0x18) == 1 && faux(evenement_styles().obj.get())->signaux == avant + 1,
+             "Npad No2 : paire de Joy-Con quand le jeu ne prend que ce style, événement signalé");
+    disconnect_npad(m, 4, 1);
+    const uint64_t q2 = ld<uint64_t>(L + 0x10);
+    memcpy(&attr, L + 0x20 + q2 * LIFO_ENTRY + 8 + 0x20, 4);
+    verifier(ld<uint32_t>(n2) == 0 && attr == 0, "Npad No2 déconnecté : aucun style, dernier état sans attribut");
+
+    // applet « manettes » : 3 joueurs connectés, au plus 2 demandés
+    uint8_t info[8] = {};
+    const int8_t arg[2] = {1, 2};
+    CPUState ctx{};
+    ctx.x[0] = (uint64_t)(uintptr_t)info, ctx.x[1] = (uint64_t)(uintptr_t)arg;
+    show_controller_support(&ctx);
+    uint32_t choisi;
+    memcpy(&choisi, info + 4, 4);
+    verifier(info[0] == 2 && choisi == 0 && ctx.x[0] == 0, "ShowControllerSupport : 2 joueurs (au plus 2), No1, succès");
+
+    // local_players = 1 : toutes les manettes au joueur 1, comme avant
+    g_reglages.local_players = 1;
+    B.boutons[NORD] = true;
+    p1 = lire();
+    verifier((p1.buttons & BTN_X) && !present(1) && host_players_connected() == 1,
+             "local_players = 1 : B pilote le joueur 1, personne d'autre");
+    B.boutons[NORD] = false;
+
+    printf(g_echecs ? "%d échec(s)\n" : "tout passe\n", g_echecs);
+    return g_echecs ? 1 : 0;
+}

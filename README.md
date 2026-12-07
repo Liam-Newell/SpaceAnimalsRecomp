@@ -227,6 +227,13 @@ cursor; **F9** (or Alt+Tab) frees it.
 **The launcher with a controller** (since 1.2.0): D-pad or left stick to move, A to click, B to go back, Start to
 play, LB and RB to switch tabs.
 
+**Local co-op** (up to 4 players, one controller each): the first controller you press a button on is player 1, as
+before, together with the keyboard and mouse. Each other controller joins as the next player when you press a button
+on it (that press doesn't reach the game), and keeps that player while it stays connected. Have every player press a
+button before choosing the number of players in the game. If one controller shows up twice (Steam Input,
+DS4Windows), the copy doesn't join. `local_players = 1` in `recomp\build\full\recomp.ini` makes every controller drive
+player 1 again (or `2` or `3` to cap the players).
+
 | Switch | Keyboard | Xbox controller |
 |---|---|---|
 | A | C or Enter | B |

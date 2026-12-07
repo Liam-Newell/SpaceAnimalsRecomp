@@ -4106,3 +4106,37 @@ partie.
   (les lignes « fps » du journal suffisent).
 - **Pas essayé** : le menu vu à l'écran avec ces adaptations, la manette (menu, launcher, questions), le mode souris
   avec le menu ouvert, le menu sous Linux au clavier ou à la manette, le .deb installé, une carte AMD, Wayland.
+
+## Co-op local : une manette par joueur, Npad No2 à No4 (2026-12-07 ; pas publié)
+
+Avant, toutes les manettes de l'hôte et le clavier étaient réunis dans le joueur 1 (Npad No1) ; le multijoueur local
+du jeu (issue n° 72 : l'écran « nombre de joueurs » tourne en boucle) ne voyait jamais de deuxième joueur. Fait comme
+kart-recomp (`host/services/gamepads_sdl.cpp`, `hid.cpp`, `overrides.cpp`), qui joue de même l'écran partagé local de
+son jeu.
+
+- **Qui est qui** (`input.cpp`, `repartir`) : une manette (SDL `sdl:<id>`, ou emplacement XInput `xinput:<n>` sans
+  SDL3.dll) rejoint à son premier appui comme le plus petit joueur libre et le garde tant qu'elle reste branchée. Le
+  joueur 1 garde la fusion de `host_poll_input()` : clavier, boutons de la souris (mode souris) et sa manette en même
+  temps ; tant qu'aucune manette ne le tient, toutes celles qui ne tiennent pas un autre joueur le pilotent tout de
+  suite (rien de perdu au premier appui, ni après le débranchement de sa manette). L'appui qui fait rejoindre les
+  joueurs 2 à 4 est retenu jusqu'au relâchement. Un appui identique à celui d'une manette jointe à moins de 50 ms est
+  la même manette vue deux fois (Steam Input) : elle ne rejoint pas. `local_players` (recomp.ini,
+  `RECOMP_LOCAL_PLAYERS`, 1 à 4, 4 par défaut) : 1 rend l'ancienne fusion.
+- **Npad** (`svc_hid.cpp`) : les joueurs 2 à 4 sont les Npad No2 à No4 tant qu'une manette les tient, en manette Pro,
+  ou en paire de Joy-Con quand le jeu n'accepte que ce style (`style_autres` ; le jeu refuse sans rien dire un autre
+  style, voir le mode souris) ; leurs numéros d'échantillon restent consécutifs à travers une déconnexion (le SDK
+  l'exige). Un joueur déconnecté : style 0, type de périphérique 0 et un dernier état sans attribut. La commande 106
+  (AcquireNpadStyleSetUpdateEventHandle) a maintenant son propre événement, signalé à chaque changement.
+- **Demandes du jeu** : `DisconnectNpad` (107) renvoie la manette de ce joueur jusqu'à son prochain appui ;
+  `SwapNpadAssignment` (125) échange les manettes de deux joueurs ; `nn::hid::ShowControllerSupport` (l'applet de
+  bibliothèque « manettes », sans service ici) est remplacée par une fonction native qui répond avec les joueurs
+  connectés (le joueur 1, puis les joueurs 2 à 4 tenus à la suite), au plus `player_count_max`, Npad No1 choisi.
+- **Vibrations** : la poignée de `SendVibrationValue` porte le Npad (octet 1 ; 0x20 portable = joueur 1) : chaque
+  joueur vibre sur sa manette. Les manettes SDL montrent leur numéro de joueur (`SDL_SetGamepadPlayerIndex`, facultative).
+- **Essai** : `verif/essai_coop.py` (étape `coop` du vérificateur) compile `verif/essai_coop.cpp`, qui inclut
+  `input.cpp` et `svc_hid.cpp` tels quels, avec de fausses manettes SDL et des bouchons du noyau : rejoindre, appui
+  retenu, doubles, vibrations, DisconnectNpad, échange, débranchement, clavier/souris et manette ensemble au joueur 1,
+  Npad No2 dans la mémoire partagée, applet « manettes », `local_players = 1`.
+- **Pas encore vu dans le jeu** (pas de copie du jeu sur la machine qui l'a écrit) : les styles acceptés par les modes
+  co-op, et si le jeu passe par cet export pour ShowControllerSupport. `RECOMP_INPUT_LOG=1` et les lignes `hid`
+  (`SetSupportedNpadStyleSet`, `command N accepted`, `controller applet`) le diront.

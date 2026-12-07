@@ -4252,3 +4252,36 @@ version is described in `docs/LINUX.md`. PR #52 (HDR, ultrawide) is not part of 
   without it (the "fps" lines of the log are enough).
 - **Not tested**: the menu seen on screen with these adaptations, a controller (menu, launcher, questions), mouse
   mode with the menu open, the menu on Linux with a keyboard or a controller, the installed .deb, an AMD card, Wayland.
+
+## Local co-op: one controller per player, Npad No2 to No4 (2026-12-07; not published)
+
+Before, every host controller and the keyboard were merged into player 1 (Npad No1); the game's local multiplayer
+(issue #72: the "Number of Players" screen loops) never saw a second player. Done like kart-recomp
+(`host/services/gamepads_sdl.cpp`, `hid.cpp`, `overrides.cpp`), which plays its game's local split screen the same
+way.
+
+- **Who is who** (`input.cpp`, `repartir`): a controller (SDL `sdl:<id>`, or XInput slot `xinput:<n>` without
+  SDL3.dll) joins on its first press as the lowest free player and keeps it while connected. Player 1 keeps
+  `host_poll_input()`'s merge: keyboard, mouse buttons (mouse mode) and its controller at the same time; while no
+  controller holds player 1, every controller that holds no other player drives it at once (nothing lost on the first
+  press, nor after its controller is unplugged). The press that joins players 2 to 4 is held until released. A press
+  identical to a joined controller's within 50 ms is the same controller twice (Steam Input) and doesn't join.
+  `local_players` (recomp.ini, `RECOMP_LOCAL_PLAYERS`, 1 to 4, default 4): 1 brings back the old merge.
+- **Npads** (`svc_hid.cpp`): players 2 to 4 are Npad No2 to No4 while a controller holds them, as a Pro controller,
+  or a Joy-Con pair when the game accepts only that style (`style_autres`; the game silently refuses another style,
+  see mouse mode); their own sample numbers stay consecutive across a disconnection (the SDK requires it). A
+  disconnected player gets style 0, device type 0 and a last state without attributes. Command 106
+  (AcquireNpadStyleSetUpdateEventHandle) now has its own event, signalled on each connection change.
+- **Game requests**: `DisconnectNpad` (107) sends that player's controller away until its next press;
+  `SwapNpadAssignment` (125) swaps two players' controllers; `nn::hid::ShowControllerSupport` (the "connect
+  controllers" library applet, which has no service here) is replaced by a native function that answers with the
+  players connected (player 1, then players 2 to 4 held in a row), at most `player_count_max`, Npad No1 selected.
+- **Rumble**: `SendVibrationValue`'s handle carries the Npad (byte 1; 0x20 handheld = player 1): each player's rumble
+  goes to its own controller. SDL controllers show their player number (`SDL_SetGamepadPlayerIndex`, optional).
+- **Test**: `verif/essai_coop.py` (verifier step `coop`) compiles `verif/essai_coop.cpp`, which includes `input.cpp`
+  and `svc_hid.cpp` as they are, with fake SDL controllers and kernel stubs: joins, held press, doubles, rumble,
+  DisconnectNpad, swap, unplugging, keyboard/mouse and controller together on player 1, Npad No2 in shared memory,
+  the controller applet, `local_players = 1`.
+- **Not checked in the game yet** (no game dump on the machine that wrote it): which styles the co-op modes accept,
+  and whether the game calls ShowControllerSupport through this export. `RECOMP_INPUT_LOG=1` and the `hid` lines
+  (`SetSupportedNpadStyleSet`, `command N accepted`, `controller applet`) tell.

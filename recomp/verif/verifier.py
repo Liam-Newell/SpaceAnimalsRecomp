@@ -21,6 +21,10 @@ rapide
   rapport     anonymisation du rapport de bug (rapport.py) sur une fausse installation : chemin de la copie, profils,
               noms d'utilisateur et de PC, autres lecteurs absents du zip ; lanceur.ini UTF-16 lisible
               (verif/essai_rapport.py)
+  coop        co-op local, sans le jeu ni manette (input.cpp et svc_hid.cpp compilés avec de fausses manettes SDL) :
+              manettes qui rejoignent à leur premier appui, même manette vue deux fois, vibrations par joueur,
+              DisconnectNpad, échange des joueurs, Npad No2 de la mémoire partagée, applet « manettes »
+              (verif/essai_coop.py)
   deplacement déplacement de l'installation (deplacer.py, issue n° 14) sur de fausses installations : même volume
               (renommage), autre volume (copie forcée, copie du jeu laissée en place), refus, copie interrompue, jeu
               en marche (verif/essai_deplacement.py)
@@ -73,8 +77,8 @@ LANCEUR = os.path.join(RECOMP, "launcher")
 FULL = os.path.join(RECOMP, "build", "full")
 DEPOT_GITHUB = "SerenityG4K/SpaceAnimalsRecomp"
 NOM = "SpaceAnimalsRecomp"
-RAPIDES = ["versions", "python", "runtime", "sauvegardes", "launcher", "desinstaller", "rapport", "deplacement", "depot",
-           "paquet", "outils", "maj", "precompile", "deplace"]
+RAPIDES = ["versions", "python", "runtime", "sauvegardes", "launcher", "desinstaller", "rapport", "deplacement", "coop",
+           "depot", "paquet", "outils", "maj", "precompile", "deplace"]
 COMPLETES = ["neuve", "regeneration", "shaders", "jeu", "sans_gpl", "lanceur"]
 
 
@@ -530,6 +534,16 @@ class Verif:
             raise Echec("essai_rapport.py :\n" + fin(sortie, 30))
         m = re.search(r"(\d+) noms privés cherchés", sortie)
         return f"fausse installation : {m.group(1) if m else '?'} noms privés absents du zip, lanceur.ini UTF-16 lisible"
+
+    def coop(self):
+        """Co-op local : input.cpp et svc_hid.cpp avec de fausses manettes (verif/essai_coop.cpp)."""
+        travail = os.path.join(self.t, "sar_verif_coop")
+        code, sortie = lancer([sys.executable, "-X", "utf8", os.path.join(ICI, "essai_coop.py"), travail], timeout=300)
+        shutil.rmtree(travail, ignore_errors=True)
+        if code or "tout passe" not in sortie:
+            raise Echec("essai_coop.py :\n" + fin(sortie, 30))
+        return (f"{len(re.findall(r'^ok ', sortie, re.M))} scénarios : rejoindre, doubles, vibrations, départ, échange, "
+                "Npad No2, applet « manettes »")
 
     def depot(self):
         out = os.path.join(self.t, "depot")

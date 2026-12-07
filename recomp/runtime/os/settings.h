@@ -52,6 +52,9 @@ struct Settings {
     bool borderless = true;         // plein écran sans bordure (image pixel pour pixel) ; sinon fenêtré (Alt+Entrée bascule)
     std::string language = "auto";  // langue du jeu (code Switch : fr, en-US, ja…), auto = celle de Windows
     int vibration = 100;             // intensité des vibrations de la manette, en % (0 : aucune)
+    // Co-op local (input.cpp, svc_hid.cpp) : joueurs au plus, 1 à 4 ; chaque manette rejoint à son premier appui comme
+    // le plus petit joueur libre. 1 : toutes les manettes pilotent le joueur 1 (comme avant).
+    int local_players = 4;
     // Touches du clavier, une par action de la manette (recomp.ini, clés key_a, key_ls_up… écrites par la page
     // Contrôles du launcher) : scancodes, c'est-à-dire la position physique de la touche (0xE0xx : touche étendue, les
     // flèches par exemple) ; 0 = aucune touche. Valeurs par défaut : celles du jeu depuis la 1.0.0, par position
