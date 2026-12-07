@@ -4194,3 +4194,30 @@ rouvrait l'écran des manettes toutes les 3 s.
 - Vérifié en jeu : « 2 to 2 players: 2 » une fois, joueurs présentés en Joy-Con 2 gauche et droit, le jeu lit le
   capteur souris du Joy-Con droit du joueur 2 et les capteurs de mouvement, carte de la galaxie atteinte avec les
   invites des boutons des Joy-Con. Essai : 7 scénarios de plus dans `essai_coop` (43).
+
+**Campagne en co-op : disposition, rôles, retour (2026-12-07, après les essais avec l'utilisateur).**
+- *Joy-Con à l'horizontale.* Le service hid de la console écrit l'état d'un Joy-Con seul debout ; le SDK du jeu le tourne
+  d'un quart de tour pour le maintien horizontal (`SetNpadJoyHoldType` 1). Avec des boutons écrits normalement, ils
+  étaient tournés une seconde fois : croix bas faisait A, haut Y, et les deux sticks pilotaient. `svc_hid.cpp`
+  (`joycon_debout`) écrit maintenant l'état tel que le Joy-Con le donne : Joy-Con gauche, flèches bas/gauche/droite/haut
+  pour les places droite/bas/haut/gauche et le stick tourné en sens inverse (Joy-Con (x, y) = (y du jeu, −x du jeu)) ;
+  Joy-Con droit, X/A/Y/B et (−y, x). Seul le stick de ce Joy-Con est envoyé.
+- *Disposition.* Chaque bouton fait ce qu'il fait sur une manette Pro (page Contrôles du jeu), selon le rôle (sa page
+  « Co-op : contrôles ») : pilote — L et ZL incliner à gauche / tonneau (SL), R et ZR à droite (SR), X accélérer (▲), B
+  freiner (▼), Y et croix haut looping (◀), A et croix bas demi-tour (▶, A valide dans les menus), − et L3 changer de vue,
+  + pause ; artilleur — A, B, R et ZR tirer (R d'un Joy-Con droit, L d'un gauche), Y, L et ZL bombe (un bouton de face),
+  croix et clics des sticks répondre à un message, visée au stick droit.
+- *Rôles.* Le jeu fait artilleur le joueur dont le Joy-Con est posé comme une souris, et échange les rôles quand
+  l'artilleur lève le sien et que le pilote pose le sien (« Co-op : échange des rôles »). Un seul Joy-Con est posé ici :
+  celui du joueur 2 au départ (`coop_artilleur`) ; un joueur présenté en Joy-Con 2 seul qui tient son stick droit
+  penché plus qu'à mi-course 0,3 s le prend (`coop_roles`, appelée par `input_thread` à chaque tour dans ce mode). Seul
+  le capteur de l'artilleur bouge et est couché sur la tranche.
+- *Retour.* En quittant le co-op, le jeu accepte de nouveau la manette Pro et relit les manettes dans le même instant
+  (0x41d puis l'applet, le 2026-12-07 : encore en Joy-Con seuls 9 ms avant le tour suivant des entrées, gardés en
+  Joy-Con, invites des boutons comprises). `appliquer_styles` met désormais les styles des joueurs à jour dès que
+  `SetSupportedNpadStyleSet` change, et avant de répondre à l'applet. Vérifié : Un joueur après le co-op → 0x407, les
+  deux joueurs en manette Pro dans la même milliseconde, invites de la manette Pro. En revenant au menu principal sans
+  choisir de mode, le jeu n'envoie rien et n'accepte toujours que 0x6000 : il reste dans son mode de manettes du co-op,
+  comme une console avec deux Joy-Con (une manette Pro y serait refusée).
+- Essai : `essai_coop` 47 scénarios (disposition du pilote, B de l'artilleur tire, échange des rôles dans les deux sens,
+  retour immédiat).

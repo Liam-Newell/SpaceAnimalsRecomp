@@ -254,9 +254,24 @@ back, with no press, when plugged in again. Releasing a player forgets its contr
 buttons: `pad_a`… for player 1, `p2_pad_a`… to `p4_pad_a`… for players 2 to 4 (the default layout until changed).
 
 **Co-op campaign** (Campaign › Co-op: Local) is not split screen: one player pilots, the other is the gunner. On the
-console each holds one Joy-Con 2 and the gunner aims with it like a mouse; here any controller works. The pilot steers
-with the left stick; the gunner aims with the **right stick** and fires with RB / RT (R / ZR). Aim speed: F1 ›
-Controls › **Gunner aim speed**, or Launcher › Controls › Players (`stick_aim_speed`, 10 to 400 %).
+console each holds one Joy-Con 2 and the gunner aims with it like a mouse; here any controller works, and its buttons
+do what they do on a Pro controller (the game's Controls page). Player 2 starts as the gunner; a player who holds
+their right stick past half-way for a moment takes over the aim and the roles swap, as lowering a Joy-Con does on the
+console. Aim speed: F1 › Controls › **Gunner aim speed**, or Launcher › Controls › Players (`stick_aim_speed`, 10 to
+400 %). The controllers become regular controllers again as soon as the game leaves co-op (another mode picked);
+backing out to the main menu, the game itself keeps its co-op controller mode, Joy-Con button icons included, until a
+mode is chosen.
+
+| Controller | Pilot | Gunner |
+| --- | --- | --- |
+| Left stick / L3 | fly / change view | — / answer message |
+| LB and LT | tilt left, barrel roll (twice) | bomb |
+| RB and RT | tilt right, barrel roll (twice) | shoot (hold: charge) |
+| A / B | U-turn / brake (confirm / back in menus) | shoot |
+| X / Y | boost / somersault | — / bomb |
+| D-pad | up: somersault, down: U-turn | answer message |
+| − / + | change view / pause | — / pause |
+| Right stick | hold to take over the aim | aim |
 
 | Switch | Keyboard | Xbox controller |
 |---|---|---|
