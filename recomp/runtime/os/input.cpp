@@ -1010,6 +1010,24 @@ int host_players_connected() {
     return n;
 }
 
+bool host_players_compact() {
+    std::lock_guard<std::mutex> lk(g_places_lk);
+    bool change = false;
+    const int n = nb_joueurs();
+    for (int i = 1; i < n; i++) {
+        if (!g_places[i].cle.empty()) continue;
+        for (int k = i + 1; k < n; k++)
+            if (!g_places[k].cle.empty()) {
+                HLOG("input", "player %d becomes player %d (the controller applet numbers the players in order): %s", k + 1,
+                     i + 1, g_places[k].nom.c_str());
+                std::swap(g_places[i], g_places[k]);
+                change = true;
+                break;
+            }
+    }
+    return change;
+}
+
 void host_player_leave(int player) {
     if (player < 1 || player >= HOST_MAX_PLAYERS) return;
     std::lock_guard<std::mutex> lk(g_places_lk);

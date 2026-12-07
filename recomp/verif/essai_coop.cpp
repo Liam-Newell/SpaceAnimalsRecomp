@@ -513,6 +513,20 @@ int main() {
                  "hors de la campagne en co-op : les joueurs 1 et 2 redeviennent des manettes Pro, tout de suite");
     }
 
+    {   // applet « manettes » : joueurs numérotés à la suite (un trou au joueur 2 : le jeu n'en comptait qu'un)
+        host_player_swap(1, 3);   // A passe au joueur 4 : le joueur 2 est libre
+        lire();
+        uint8_t info3[8] = {};
+        const int8_t arg3[4] = {3, 3, 0, 1};
+        CPUState c4{};
+        c4.x[0] = (uint64_t)(uintptr_t)info3, c4.x[1] = (uint64_t)(uintptr_t)arg3;
+        show_controller_support(&c4);
+        lire();
+        const std::vector<std::string> jj = menu::hote::joueurs();
+        verifier(info3[0] == 3 && jj[1] == "manette B" && jj[2] == "manette A" && jj[3].empty(),
+                 "applet « manettes » : les joueurs 1, 3 et 4 deviennent 1, 2 et 3, et sont comptés tous les trois");
+    }
+
     // local_players = 1 : toutes les manettes au joueur 1, comme avant
     g_reglages.local_players = 1;
     B.boutons[NORD] = true;
