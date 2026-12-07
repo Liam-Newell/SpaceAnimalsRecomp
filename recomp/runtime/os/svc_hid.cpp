@@ -187,6 +187,73 @@ void lifo_push(uint8_t* L, uint64_t sample, const HostPad& p, uint32_t attr) {
     st<uint64_t>(L + 0x18, std::min<uint64_t>(count + 1, LIFO_N - 1));
 }
 
+// Joy-Con seul de la campagne en co-op : les boutons de la manette du joueur font ce qu'ils font sur une manette Pro
+// (page Contrôles du jeu), selon son rôle (page « Co-op : contrôles ») :
+//   pilote : stick gauche voler, L et ZL incliner à gauche / tonneau (SL), R et ZR à droite (SR), X accélérer (▲), B
+//            freiner (▼), Y et croix haut looping (◀), A et croix bas demi-tour (▶ ; A valide aussi dans les menus), −
+//            et clic du stick changer de vue, + pause ;
+//   artilleur : A, B, R et ZR tirer (R du Joy-Con droit, L du gauche), Y, L et ZL bombe (un bouton de face), croix et
+//            clics des sticks répondre à un message (clic du stick), + pause ; il vise au stick droit (hle_kbm.cpp).
+// Joy-Con seul tenu à l'horizontale : le service hid de la console écrit l'état du Joy-Con dans son sens à lui (debout),
+// et c'est le SDK du jeu qui le tourne d'un quart de tour (maintien horizontal, SetNpadJoyHoldType) : la flèche bas du
+// Joy-Con gauche devient A… L'état voulu par le joueur (sa manette : A, B, X, Y, stick gauche…) est donc écrit tel que
+// le Joy-Con le donnerait, pour qu'après ce quart de tour le jeu voie les bons boutons (le 2026-12-07 : sans cela, la
+// croix bas faisait A, le haut Y, et les deux sticks pilotaient, de travers). Le Joy-Con n'a qu'un stick, le gauche de
+// la manette (le droit sert à viser : hle_kbm.cpp) ; L et R de la manette font aussi SL et SR, les gâchettes du Joy-Con
+// tenu à l'horizontale. Pas de croix à part sur un Joy-Con seul : celle de la manette ne fait rien.
+// Boutons nn::hid::NpadButton : A 0, B 1, X 2, Y 3, stick gauche 4, droit 5, L 6, R 7, ZL 8, ZR 9, + 10, − 11, croix 12
+// à 15 (gauche, haut, droite, bas), directions des sticks 16 à 23, SL et SR gauches 24 et 25, droits 26 et 27.
+constexpr uint64_t J_A = 1ull << 0, J_B = 1ull << 1, J_X = 1ull << 2, J_Y = 1ull << 3, J_LS = 1ull << 4,
+                   J_RS = 1ull << 5, J_L = 1ull << 6, J_R = 1ull << 7,
+                   J_GAUCHE = 1ull << 12, J_HAUT = 1ull << 13, J_DROITE = 1ull << 14, J_BAS = 1ull << 15,
+                   J_SL_G = 1ull << 24, J_SR_G = 1ull << 25, J_SL_D = 1ull << 26, J_SR_D = 1ull << 27;
+uint64_t directions(int32_t x, int32_t y, int premier) {   // bits de direction d'un stick (seuil à mi-course)
+    constexpr int32_t T = 0x7FFF / 2;
+    uint64_t b = 0;
+    if (x < -T) b |= 1ull << premier;
+    if (y > T) b |= 1ull << (premier + 1);
+    if (x > T) b |= 1ull << (premier + 2);
+    if (y < -T) b |= 1ull << (premier + 3);
+    return b;
+}
+constexpr uint64_t J_ZL = 1ull << 8, J_ZR = 1ull << 9, J_PLUS = 1ull << 10, J_MOINS = 1ull << 11;
+HostPad joycon_debout(const HostPad& p, uint32_t style, bool artilleur) {
+    const bool droit = style == STYLE_JOYRIGHT2;
+    const uint64_t b = p.buttons;
+    const uint64_t croix = J_GAUCHE | J_HAUT | J_DROITE | J_BAS;
+    HostPad q;
+    q.xinput = p.xinput;
+    // boutons du Joy-Con (debout) : ▶ ▼ ▲ ◀ une fois le quart de tour du jeu fait (gauche : bas, gauche, droite, haut ;
+    // droit : X, A, Y, B), clic de son stick, SL, SR, tir (R ou L), pause (+ ou −)
+    const uint64_t droite_ = droit ? J_X : J_BAS, bas_ = droit ? J_A : J_GAUCHE, haut_ = droit ? J_Y : J_DROITE,
+                   gauche_ = droit ? J_B : J_HAUT, clic = droit ? J_RS : J_LS, sl = droit ? J_SL_D : J_SL_G,
+                   sr = droit ? J_SR_D : J_SR_G, tir = droit ? J_R : J_L, pause = droit ? J_PLUS : J_MOINS;
+    if (artilleur) {
+        if (b & (J_A | J_B | J_R | J_ZR)) q.buttons |= tir;
+        if (b & (J_Y | J_L | J_ZL)) q.buttons |= gauche_;          // bombe : un bouton de face
+        if (b & (croix | J_LS | J_RS)) q.buttons |= clic;          // répondre à un message
+    } else {
+        if (b & (J_A | J_BAS)) q.buttons |= droite_;                // demi-tour (A : valider dans les menus)
+        if (b & J_B) q.buttons |= bas_;                             // freiner (retour dans les menus)
+        if (b & J_X) q.buttons |= haut_;                            // accélérer
+        if (b & (J_Y | J_HAUT)) q.buttons |= gauche_;               // looping
+        if (b & (J_L | J_ZL)) q.buttons |= sl;                      // incliner à gauche, tonneau
+        if (b & (J_R | J_ZR)) q.buttons |= sr;                      // incliner à droite, tonneau
+        if (b & (J_MOINS | J_LS)) q.buttons |= clic;                // changer de vue
+    }
+    if (b & J_PLUS) q.buttons |= pause;
+    // stick du Joy-Con : le gauche de la manette, tourné à l'envers du quart de tour du jeu (gauche : jeu (x, y) =
+    // (−y, x) ; droit : (y, −x))
+    if (!droit) {
+        q.lx = p.ly, q.ly = -p.lx;
+        q.buttons |= directions(q.lx, q.ly, 16);
+    } else {
+        q.rx = -p.ly, q.ry = p.lx;
+        q.buttons |= directions(q.rx, q.ry, 20);
+    }
+    return q;
+}
+
 // état d'un joueur dans le LIFO FullKey, et dans le LIFO JoyDual pour une paire de Joy-Con ; style présenté tenu à
 // jour (il suit les styles acceptés par le jeu : style_npad pour le joueur 1 en mode souris, style_autres pour les
 // joueurs 2 à 4)
@@ -202,10 +269,14 @@ void push_npad(uint8_t* m, uint64_t sample, const HostPad& p, int joueur = 0) {
             kernel_signal(evenement_styles().obj.get(), true);
         }
         if (s == STYLE_JOYDUAL || s == STYLE_JOYDUAL2) lifo_push(n + LIFO_JOYDUAL, sample, p, ATTR_JOYDUAL);
-        // Joy-Con seul : son LIFO (les deux, au cas où le jeu lirait l'autre ; chacun avec ses attributs)
+        // Joy-Con seul : l'état tel que le Joy-Con le donne (joycon_debout), dans son LIFO (les deux, au cas où le jeu
+        // lirait l'autre ; chacun avec ses attributs) et dans le LIFO FullKey ci-dessous
         if (s & STYLES_SEUL) {
-            lifo_push(n + LIFO_JOYLEFT, sample, p, ATTR_JOYLEFT);
-            lifo_push(n + LIFO_JOYRIGHT, sample, p, ATTR_JOYRIGHT);
+            const HostPad q = joycon_debout(p, s, coop_artilleur(joueur));
+            lifo_push(n + LIFO_JOYLEFT, sample, q, ATTR_JOYLEFT);
+            lifo_push(n + LIFO_JOYRIGHT, sample, q, ATTR_JOYRIGHT);
+            lifo_push(n + LIFO_FULLKEY, sample, q, ATTR_CONNECTE);
+            return;
         }
     } else if (ld<uint32_t>(n) != STYLE_FULLKEY) {   // (sortie d'un mode à Joy-Con seuls : manette Pro de nouveau)
         st<uint32_t>(n, STYLE_FULLKEY);
@@ -241,6 +312,7 @@ void input_thread() {
         uint8_t* m = kernel_shmem_ptr(hid_shmem().get());
         if (!m) continue;
         HostPad p = host_poll_input();
+        if (style_seul(0)) coop_roles();   // campagne en co-op : qui tient la souris (hle_kbm.cpp)
         st<uint32_t>(m + NPAD_COND + 0x8, g_hold_type.load());
         push_npad(m, ++sample, p);
         bool change = false;

@@ -422,6 +422,21 @@ int main() {
                      ld<uint32_t>(npad(mm, 1) + 0x4188) == DEVICE_JOYRIGHT &&
                      ld<uint64_t>(npad(mm, 1) + LIFO_JOYRIGHT + 0x18) >= 1,
                  "campagne en co-op (0x6000) : joueur 1 en Joy-Con 2 gauche, joueur 2 en Joy-Con 2 droit, LIFO JoyRight");
+        {   // pilote : A et stick gauche à droite sur sa manette → flèche bas et stick du Joy-Con gauche vers le bas
+            // (le SDK du jeu le tourne d'un quart de tour : A et droite), stick droit ignoré
+            HostPad pil;
+            pil.buttons = BTN_A;
+            pil.lx = 32767, pil.rx = 32767;
+            push_npad(mm, 12, pil, 0);
+            const uint8_t* L = npad(mm, 0) + LIFO_JOYLEFT;
+            const uint8_t* ent = L + 0x20 + ld<uint64_t>(L + 0x10) * LIFO_ENTRY + 8;
+            uint64_t bt;
+            int32_t sx, sy, rx2;
+            memcpy(&bt, ent + 8, 8), memcpy(&sx, ent + 0x10, 4), memcpy(&sy, ent + 0x14, 4), memcpy(&rx2, ent + 0x18, 4);
+            verifier((bt & (1ull << 15)) && !(bt & 1) && sx == 0 && sy == -32767 && rx2 == 0,
+                     "pilote (Joy-Con 2 gauche à l'horizontale) : A → flèche bas, stick à droite → stick du Joy-Con vers "
+                     "le bas, pas de stick droit");
+        }
         uint8_t info2[8] = {};
         const int8_t arg2[4] = {2, 2, 0, 1};
         CPUState c2{};
@@ -459,6 +474,36 @@ int main() {
                  "artilleur : le capteur de mouvement dit son Joy-Con droit couché sur la tranche (mode souris du jeu)");
         A.axes[sdl::RIGHTX] = A.axes[sdl::RIGHTY] = 0;
         lire();
+        {   // artilleur : B tire (R du Joy-Con droit), comme RB et RT
+            HostPad art;
+            art.buttons = BTN_B;
+            push_npad(mm, 13, art, 1);
+            const uint8_t* L = npad(mm, 1) + LIFO_JOYRIGHT;
+            const uint8_t* ent = L + 0x20 + ld<uint64_t>(L + 0x10) * LIFO_ENTRY + 8;
+            uint64_t bt;
+            memcpy(&bt, ent + 8, 8);
+            verifier((bt & (1ull << 7)) && !(bt & 0xF), "artilleur : B tire (R de son Joy-Con droit), pas de bombe");
+        }
+        {   // échange des rôles : le pilote (joueur 1, manette C) tient son stick droit penché 0,4 s
+            C.axes[sdl::RIGHTX] = 32767;
+            lire();
+            coop_roles();
+            std::this_thread::sleep_for(std::chrono::milliseconds(400));
+            lire();
+            coop_roles();
+            verifier(coop_artilleur(0) && !coop_artilleur(1),
+                     "échange des rôles : le joueur 1 tient son stick droit, il devient artilleur, le joueur 2 pilote");
+            C.axes[sdl::RIGHTX] = 0;
+            A.axes[sdl::RIGHTX] = 32767;   // et le joueur 2 reprend la souris
+            lire();
+            coop_roles();
+            std::this_thread::sleep_for(std::chrono::milliseconds(400));
+            lire();
+            coop_roles();
+            A.axes[sdl::RIGHTX] = 0;
+            lire();
+            verifier(coop_artilleur(1), "échange des rôles : le joueur 2 reprend la souris de la même façon");
+        }
         g_styles_acceptes = STYLE_FULLKEY | STYLE_JOYDUAL;   // retour aux menus (0x407…)
         push_npad(mm, 11, vide, 0);
         push_npad(mm, 11, vide, 1);

@@ -20,10 +20,12 @@
 // Campagne en co-op local (2026-12-07) : le jeu n'y accepte qu'un Joy-Con 2 seul par joueur (svc_hid.cpp, style_seul) ;
 // l'un pilote au stick, l'autre est artilleur et vise avec le capteur souris de son Joy-Con, posé sur la table. Chaque
 // joueur présenté en Joy-Con 2 seul a donc un capteur, nourri par le stick droit de sa manette (input.cpp,
-// host_player_aim ; réglage stick_aim_speed) : le stick penché déplace la visée, de plus en plus vite vers le bord. Le
-// Joy-Con est dit posé, et couché sur la tranche (capteur de mouvement), dès que ce stick a servi : c'est ainsi que le
-// jeu passe en visée à la souris. Le stick de pilotage d'un Joy-Con tenu à l'horizontale est le gauche : pas de
-// conflit. Les autres joueurs, et le joueur 1 sans mode souris, n'ont ni capteur souris ni capteur de mouvement, comme
+// host_player_aim ; réglage stick_aim_speed) : le stick penché déplace la visée, de plus en plus vite vers le bord.
+// Rôles : le jeu fait artilleur celui dont le Joy-Con est posé comme une souris, et les échange quand l'artilleur lève
+// le sien et que le pilote pose le sien (sa page « Co-op : échange des rôles »). Ici, un seul Joy-Con est posé, et
+// couché sur la tranche (capteur de mouvement) : celui de l'artilleur (coop_artilleur), le joueur 2 au départ ; un
+// autre joueur prend sa place en tenant son stick droit penché plus qu'à mi-course pendant 0,3 s (coop_roles). Le
+// stick de pilotage d'un Joy-Con tenu à l'horizontale est le gauche : pas de conflit. Les autres joueurs, et le joueur 1 sans mode souris, n'ont ni capteur souris ni capteur de mouvement, comme
 // quand ces fonctions n'étaient pas remplacées (elles le sont désormais toujours).
 //
 // JcmsState (0x20 octets, lu dans le jeu et dans nn::hid::detail::GetJcmsStates : LIFO de 17 états de 0x28 octets
@@ -131,7 +133,8 @@ struct Capteur {
 };
 std::mutex g_jlk;
 Capteur g_capteurs[HOST_MAX_PLAYERS][2];   // Joy-Con 2 gauche, droit de chaque joueur
-bool g_pose_stick[HOST_MAX_PLAYERS] = {};  // Joy-Con posé (visée au stick) : dès que le stick droit du joueur a servi
+std::atomic<int> g_artilleur{1};          // joueur dont le Joy-Con est posé comme une souris (co-op), le 2 au départ
+std::chrono::steady_clock::time_point g_penche_depuis[HOST_MAX_PLAYERS];   // stick droit penché depuis (g_jlk tenu)
 
 constexpr uint32_t STYLE_SEUL_G = 1u << 13, STYLE_SEUL_D = 1u << 14;   // Joy-Con 2 seul gauche, droit (svc_hid.cpp)
 // côté du Joy-Con 2 seul que le jeu voit pour ce joueur (0 gauche, 1 droit), -1 s'il n'en voit pas un
@@ -166,8 +169,8 @@ void produire(int j, int cote, double dt) {
         int32_t rx = 0, ry = 0;
         if (!host_player_aim(j, &rx, &ry)) return;
         const double vx = rx / 32767.0, vy = ry / 32767.0;
-        if (vx || vy) g_pose_stick[j] = true;
-        if (g_pose_stick[j]) e.attributes |= 1u << 1;   // posé : le jeu vise à la souris
+        if (j != g_artilleur.load()) return;              // levé : le pilote ne vise pas
+        e.attributes |= 1u << 1;                          // posé : le jeu vise à la souris
         const double k = VISEE_PLEIN * std::clamp(settings().stick_aim_speed, 10, 400) / 100.0 * std::min(dt, 0.05);
         // courbe v·|v| : fin au centre, vite vers le bord ; stick vers le haut (+y) = souris vers le haut (dy < 0)
         c.reste_x += vx * std::fabs(vx) * k, c.reste_y -= vy * std::fabs(vy) * k;
@@ -275,7 +278,7 @@ void hid_six_axis_state(CPUState* ctx) {
     bool pose;
     {
         std::lock_guard<std::mutex> lk(g_jlk);
-        pose = g_pose_stick[j];
+        pose = j == g_artilleur.load();
     }
     if (souris_du_pc(j) && h && h[2] == 1 && pose_souris()) s->acc[0] = -1.0f;   // droit, sur la tranche
     else if (!souris_du_pc(j) && pose) s->acc[0] = seul == 0 ? 1.0f : -1.0f;     // Joy-Con seul, sur la tranche
@@ -287,6 +290,30 @@ void hid_six_axis_state(CPUState* ctx) {
 }
 
 }  // namespace
+
+// ---------------------------------------------------------------- rôles de la campagne en co-op (gfx.h)
+bool coop_artilleur(int player) { return player == g_artilleur.load(); }
+
+void coop_roles() {
+    using namespace std::chrono;
+    const auto t = steady_clock::now();
+    std::lock_guard<std::mutex> lk(g_jlk);
+    for (int j = 0; j < HOST_MAX_PLAYERS; j++) {
+        int32_t rx = 0, ry = 0;
+        const bool penche = cote_seul(j) >= 0 && host_player_aim(j, &rx, &ry) &&
+                            (double)rx * rx + (double)ry * ry > 0.25 * 32767.0 * 32767.0;
+        if (!penche) {
+            g_penche_depuis[j] = {};
+            continue;
+        }
+        if (g_penche_depuis[j] == steady_clock::time_point{}) g_penche_depuis[j] = t;
+        if (j != g_artilleur.load() && t - g_penche_depuis[j] >= milliseconds(300)) {
+            HLOG("input", "co-op campaign: player %d takes the mouse and becomes the gunner (player %d pilots)", j + 1,
+                 g_artilleur.load() + 1);
+            g_artilleur = j;
+        }
+    }
+}
 
 // ---------------------------------------------------------------- molette
 // Chaque cran de la molette (WM_INPUT) devient un appui bref sur l'action choisie (mouse_wheel_up / _down) : 80 ms
