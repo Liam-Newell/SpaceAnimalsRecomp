@@ -4252,3 +4252,15 @@ version is described in `docs/LINUX.md`. PR #52 (HDR, ultrawide) is not part of 
   without it (the "fps" lines of the log are enough).
 - **Not tested**: the menu seen on screen with these adaptations, a controller (menu, launcher, questions), mouse
   mode with the menu open, the menu on Linux with a keyboard or a controller, the installed .deb, an AMD card, Wayland.
+
+## Online Battle no longer hangs on "Signing in" (2026-12-07)
+
+- *Symptom.* Battle Mode › Online Battle showed "Signing in" forever; the game had to be closed.
+- *Cause.* The nifm network request is never accepted (correct: offline). The SDK then asks which console applet
+  would fix the connection (`nifm:IRequest` 21, GetAppletInfo), and waits on am's "library applet launchable" event
+  before launching it. That applet does not exist here and the event is never signaled.
+- *Fix* (svc_account.cpp). 21 fails with "no connection" (2-110-300): the SDK hands that result to the game, which
+  drops back to the Battle Mode menu. Submit / SubmitAndWait (4/6) now also signal the request's two events, as a
+  request that has finished. The first use of each nifm command is logged under `[nifm]`.
+- *Checked in game.* Online Battle → back to the Battle Mode menu at once; the menu still responds; Local Battle
+  is not affected (no network call). If online play is added one day, only these answers change.

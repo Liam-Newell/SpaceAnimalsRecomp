@@ -4106,3 +4106,15 @@ partie.
   (les lignes « fps » du journal suffisent).
 - **Pas essayé** : le menu vu à l'écran avec ces adaptations, la manette (menu, launcher, questions), le mode souris
   avec le menu ouvert, le menu sous Linux au clavier ou à la manette, le .deb installé, une carte AMD, Wayland.
+
+## Online Battle ne bloque plus sur « Signing in » (2026-12-07)
+
+- *Symptôme.* Battle Mode › Online Battle affichait « Signing in » sans fin ; il fallait fermer le jeu.
+- *Cause.* La demande réseau nifm n'est jamais acceptée (juste : hors ligne). Le SDK demande ensuite quelle applet de
+  la console réglerait la connexion (`nifm:IRequest` 21, GetAppletInfo), et attend l'événement « applet de bibliothèque
+  lançable » d'am avant de la lancer. Cette applet n'existe pas ici et l'événement n'est jamais signalé.
+- *Correction* (svc_account.cpp). 21 échoue avec « pas de connexion » (2-110-300) : le SDK rend ce résultat au jeu,
+  qui revient au menu Battle Mode. Submit / SubmitAndWait (4/6) signalent aussi les deux événements de la demande,
+  comme une demande terminée. Première utilisation de chaque commande nifm au journal (`[nifm]`).
+- *Vérifié en jeu.* Online Battle → retour immédiat au menu Battle Mode ; le menu répond ; Local Battle n'est pas
+  touché (aucun appel réseau). Si le jeu en ligne arrive un jour, seules ces réponses changent.
