@@ -44,6 +44,7 @@ std::vector<std::pair<std::string, std::string>> settings_lignes(const Settings&
         {"window_mode", s.borderless ? "borderless" : "windowed"},
         {"language", s.language.empty() ? "auto" : s.language},
         {"vibration", std::to_string(s.vibration)},
+        {"audio_channels", s.audio_channels == 2 || s.audio_channels == 6 ? std::to_string(s.audio_channels) : "auto"},
         {"show_fps", s.show_fps ? "true" : "false"},
         {"frame_pacing", s.frame_pacing ? "true" : "false"},
         {"volumetric_fog", s.volumetric_fog ? "true" : "false"},

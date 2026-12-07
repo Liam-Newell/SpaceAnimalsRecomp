@@ -223,6 +223,10 @@ const Texte TEXTES[] = {
      L"Click a key to change it. Key combinations (Ctrl, Shift, Alt) only work once the game is rebuilt: until then, "
      L"the game ignores those keys."},
     // onglet Manette (2026-11-12) : manettes Xbox, PlayStation, Switch Pro et Joy-Con (SDL3)
+    {"reg_son", L"Sortie audio", L"Audio output"},
+    {"reg_son_aide", L"Auto : 5.1 avec 6 canaux ou plus", L"Auto: 5.1 with 6 channels or more"},
+    {"son_auto", L"Auto", L"Auto"},
+    {"son_stereo", L"Stéréo", L"Stereo"},
     {"ong_clavier", L"CLAVIER", L"KEYBOARD"},
     {"ong_manette", L"MANETTE", L"CONTROLLER"},
     // onglet Souris : mode souris du jeu (Joy-Con 2 droit tenu comme une souris)

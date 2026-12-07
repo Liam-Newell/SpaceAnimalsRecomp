@@ -163,6 +163,12 @@ const Texte TEXTES[] = {
     {"volume_partie", "Gardé pour cette partie seulement : le jeu n'a pas été lancé par le launcher.",
      "Kept for this session only: the game was not started by the launcher."},
     {"muet", "Muet", "Mute"},
+    // sortie audio (audio_channels) : même nom que la page Réglages du launcher
+    {"son", "Sortie audio", "Audio output"},
+    {"son_aide",
+     "Auto : 5.1 quand le périphérique de sortie de Windows a 6 canaux ou plus. Le jeu mixe lui-même en 5.1.",
+     "Auto: 5.1 when Windows' output device has 6 channels or more. The game mixes in 5.1 itself."},
+    {"son_stereo", "Stéréo", "Stereo"},
     {"langue", "Langue du jeu", "Game language"},
     {"langue_auto", "Auto (Windows)", "Auto (Windows)"},
     {"langue_aide", "Textes et voix du jeu. Auto : la langue de Windows.", "The game's text and voices. Auto: the Windows language."},
@@ -281,6 +287,7 @@ struct Choix {
     int cadence = 1;       // cadence régulière (frame_pacing)
     int brouillard = 1;    // brouillard volumétrique (volumetric_fog ; ligne montrée sous Linux, comme dans le launcher)
     int souris_vitesse = 100;   // mode souris : vitesse en % (mouse_speed)
+    int son = 0;                // sortie audio : 0 auto, 1 stéréo, 2 5.1 (audio_channels)
 };
 constexpr int kResolutions[] = {0, 720, 1080, 1440, 2160};
 constexpr int kCadences[] = {60, 90, 120, 144, 165};
@@ -322,6 +329,7 @@ Choix choix_de(const Settings& s) {
     c.cadence = s.frame_pacing;
     c.brouillard = s.volumetric_fog;
     c.souris_vitesse = std::clamp(s.mouse_speed, 10, 1000);
+    c.son = s.audio_channels == 2 ? 1 : s.audio_channels == 6 ? 2 : 0;
     return c;
 }
 void vers(const Choix& c, Settings& s) {
@@ -342,6 +350,7 @@ void vers(const Choix& c, Settings& s) {
     s.frame_pacing = c.cadence != 0;
     s.volumetric_fog = c.brouillard != 0;
     s.mouse_speed = c.souris_vitesse;
+    s.audio_channels = c.son == 1 ? 2 : c.son == 2 ? 6 : 0;
 }
 
 // ---- textes des valeurs ----
@@ -375,6 +384,7 @@ std::string tx_langue(int v) {
     return T((std::string("l_") + kLanguages[v - 1]).c_str());
 }
 std::string tx_oui_non(int v) { return T(v ? "oui" : "non"); }
+std::string tx_son(int v) { return v == 1 ? T("son_stereo") : v == 2 ? "5.1" : T("auto"); }
 std::string tx_taille(int v) { return T(v == 0 ? "taille_1" : v == 2 ? "taille_3" : "taille_2"); }
 
 // ---- réglages qui valent tout de suite ----
@@ -443,6 +453,7 @@ void lignes_init() {
     clavier.ouvre = V_CLAVIER;
     g_lignes.push_back(clavier);
     curseur(V_JEU, "volume", &Choix::volume, 5, tx_volume, nullptr, ap_volume);
+    choix(V_JEU, "son", &Choix::son, 2, tx_son, true, "audio_channels");
     choix(V_JEU, "langue", &Choix::langue, kNbLanguages, tx_langue, true, "language");
     choix(V_JEU, "fps", &Choix::fps, 1, tx_oui_non, false, "show_fps", ap_fps);
     choix(V_JEU, "taille", &Choix::taille, 2, tx_taille, false, "menu_size", ap_taille);

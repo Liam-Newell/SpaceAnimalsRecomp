@@ -762,6 +762,10 @@ void page_reglages() {
     swprintf(v, 64, L"%d %%", g.volume);
     selecteur(y, v, Z_VOL_G, Z_VOL_D);
     y += pas;
+    libelle(y, "reg_son", "reg_son_aide");   // (même nom que le menu en jeu : Jeu › Sortie audio)
+    selecteur(y, g.reglages.canaux_audio == 2 ? T("son_stereo") : g.reglages.canaux_audio == 6 ? L"5.1" : T("son_auto"),
+              Z_SON_G, Z_SON_D);
+    y += pas;
     libelle(y, "reg_vib", "reg_vib_aide");
     if (g.reglages.vibration == 0) wcscpy(v, T("vib_aucune"));
     else swprintf(v, 64, L"%d %%", g.reglages.vibration);

@@ -4252,3 +4252,22 @@ version is described in `docs/LINUX.md`. PR #52 (HDR, ultrawide) is not part of 
   without it (the "fps" lines of the log are enough).
 - **Not tested**: the menu seen on screen with these adaptations, a controller (menu, launcher, questions), mouse
   mode with the menu open, the menu on Linux with a keyboard or a controller, the installed .deb, an AMD card, Wayland.
+
+## 5.1 surround sound (issue #28)
+
+Setting as in the Mario Kart World recomp (`AUDIO_CHANNELS = auto | 2 | 6`): `audio_channels = auto | 2 | 6`, default
+auto; `RECOMP_AUDIO_CHANNELS` overrides it for tests. `audio_out::canaux()` decides once: auto is 6 when the default
+output device's mix format has 6 channels or more (WASAPI `GetMixFormat`; SDL on Linux). The game is told that count
+(`GetActiveAudioDeviceChannelCountForOutput`) and opens a 6-channel stream, FL FR FC LFE BL BR, passed through as is:
+the stream buffers and the mixer have the output's channel count, a stereo stream goes to the two front speakers.
+WASAPI gets the device's own 5.1 mask (back 0x3F or side 0x60F, the same slots in the frame), 0x3F otherwise, with
+AUTOCONVERTPCM converting when needed. `RECOMP_AUDIO_WAV` records the output's channel count.
+
+Checked on Windows 11:
+- 2-channel device (MOTU M, auto): stereo, the game opens a stereo stream, as before.
+- 5.1 forced on that device, mix recorded: the title music has its own back channels (RMS 0.0068 against 0.012 in
+  front), centre and LFE silent there; Windows folds it to stereo.
+- 5.1 receiver over HDMI (QBQ90S, NVIDIA HDMI audio, auto): "the default output device has 6 channel(s)", mask 0x60F,
+  the game opens a 6-channel stream.
+
+Launcher › Settings › Audio output and F1 › Game › Audio output, at the next launch.

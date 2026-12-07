@@ -2,8 +2,8 @@
 //
 // Le fil de rendu demande au mixeur du HLE autant de trames que le tampon du périphérique en accepte :
 // l'horloge de la carte son rythme ainsi la consommation des flux du jeu (pas de dérive entre deux
-// horloges). Format demandé : 48 kHz, stéréo, flottant 32 bits ; Windows convertit vers le format du
-// périphérique (AUTOCONVERTPCM). Périphérique absent ou perdu : nouvel essai toutes les secondes, et le
+// horloges). Format demandé : 48 kHz, flottant 32 bits, stéréo ou 5.1 (canaux : le 5.1 avec le masque de haut-parleurs
+// du périphérique, arrière ou côtés) ; Windows convertit vers le format du périphérique (AUTOCONVERTPCM). Périphérique absent ou perdu : nouvel essai toutes les secondes, et le
 // HLE revient à son horloge virtuelle, pour que le jeu n'attende jamais une carte son.
 //
 // Réglages : RECOMP_NO_AUDIO=1 (pas de sortie), RECOMP_VOLUME=0..100 (gain de sortie, 100 par défaut),
@@ -28,6 +28,7 @@
 
 #include "audio_out.h"
 #include "hos.h"
+#include "settings.h"
 
 #include <algorithm>
 #include <atomic>
@@ -50,6 +51,7 @@ namespace {
 
 std::atomic<bool> g_active{false};
 MixFn g_mix = nullptr;
+uint32_t g_masque = 0;   // masque de haut-parleurs du périphérique (WAVEFORMATEXTENSIBLE), lu avec ses canaux
 
 #ifdef _WIN32
 // identifiants COM (définis ici : pas de dépendance à uuid.lib)
@@ -91,10 +93,11 @@ struct Wav {
             return;
         }
         header();
-        HLOG("audio", "mix saved to %s (48 kHz, stereo, float)", path);
+        HLOG("audio", "mix saved to %s (48 kHz, %d channels, float)", path, canaux());
     }
     void header() {   // tailles réécrites régulièrement : fichier lisible même si le processus est tué
-        const uint32_t data = (uint32_t)std::min<uint64_t>(frames * 8, 0xFFFFFF00u);
+        const uint16_t ch = (uint16_t)canaux();
+        const uint32_t data = (uint32_t)std::min<uint64_t>(frames * 4 * ch, 0xFFFFFF00u);
         struct {
             char riff[4];
             uint32_t size;
@@ -105,15 +108,15 @@ struct Wav {
             uint16_t align, bits;
             char dat[4];
             uint32_t datasize;
-        } h = {{'R', 'I', 'F', 'F'}, 36 + data, {'W', 'A', 'V', 'E'}, {'f', 'm', 't', ' '}, 16, 3 /* IEEE float */, 2,
-               48000, 48000 * 8, 8, 32, {'d', 'a', 't', 'a'}, data};
+        } h = {{'R', 'I', 'F', 'F'}, 36 + data, {'W', 'A', 'V', 'E'}, {'f', 'm', 't', ' '}, 16, 3 /* IEEE float */, ch,
+               48000, 48000 * 4u * ch, (uint16_t)(4 * ch), 32, {'d', 'a', 't', 'a'}, data};
         fseek(f, 0, SEEK_SET);
         fwrite(&h, sizeof h, 1, f);
         fseek(f, 0, SEEK_END);
     }
     void write(const float* p, uint32_t n) {
         if (!f) return;
-        fwrite(p, 8, n, f);
+        fwrite(p, 4 * (size_t)canaux(), n, f);
         frames += n;
         if (frames - last_hdr >= 24000) {   // toutes les 0,5 s
             last_hdr = frames;
@@ -161,23 +164,26 @@ struct Dev {
             dev_rate = mixf->nSamplesPerSec, dev_ch = mixf->nChannels;
             CoTaskMemFree(mixf);
         }
+        const int ch = canaux();
         WAVEFORMATEXTENSIBLE wf{};
         wf.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
-        wf.Format.nChannels = 2;
+        wf.Format.nChannels = (WORD)ch;
         wf.Format.nSamplesPerSec = 48000;
         wf.Format.wBitsPerSample = 32;
-        wf.Format.nBlockAlign = 8;
-        wf.Format.nAvgBytesPerSec = 48000 * 8;
+        wf.Format.nBlockAlign = (WORD)(4 * ch);
+        wf.Format.nAvgBytesPerSec = 48000 * 4 * ch;
         wf.Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
         wf.Samples.wValidBitsPerSample = 32;
-        wf.dwChannelMask = 0x3;   // avant gauche + avant droite
+        // stéréo : avant gauche + avant droit ; 5.1 : le masque du périphérique s'il est en 5.1 (arrière 0x3F ou côtés
+        // 0x60F : mêmes positions dans la trame), sinon 5.1 arrière (Windows le convertit)
+        wf.dwChannelMask = ch == 2 ? 0x3 : (g_masque == 0x3F || g_masque == 0x60F) ? g_masque : 0x3F;
         wf.SubFormat = kSUBTYPE_IEEE_FLOAT;
         // 40 ms de tampon côté Windows (période du moteur audio ≈ 10 ms)
         hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
                                 AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
                                     AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
                                 400000, 0, &wf.Format, nullptr);
-        if (FAILED(hr)) return fail("48 kHz stereo float format refused", hr, quiet);
+        if (FAILED(hr)) return fail(ch == 2 ? "48 kHz stereo float format refused" : "48 kHz 5.1 float format refused", hr, quiet);
         ev = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         if (!ev || FAILED(client->SetEventHandle(ev))) return fail("render event", E_FAIL, quiet);
         if (FAILED(client->GetBufferSize(&frames)) || !frames) return fail("buffer size", E_FAIL, quiet);
@@ -187,8 +193,9 @@ struct Dev {
         if (SUCCEEDED(render->GetBuffer(frames, &p))) render->ReleaseBuffer(frames, AUDCLNT_BUFFERFLAGS_SILENT);
         hr = client->Start();
         if (FAILED(hr)) return fail("start", hr, quiet);
-        HLOG("audio", "Windows audio output opened on '%s': 48 kHz stereo float → device %u Hz, %u channels (buffer of %u frames)",
-             device_name(dev).c_str(), dev_rate, dev_ch, frames);
+        HLOG("audio", "Windows audio output opened on '%s': 48 kHz %s float (mask 0x%lx) → device %u Hz, %u channels "
+                      "(buffer of %u frames)", device_name(dev).c_str(), ch == 2 ? "stereo" : "5.1",
+             (unsigned long)wf.dwChannelMask, dev_rate, dev_ch, frames);
         g_active = true;
         return true;
     }
@@ -229,7 +236,7 @@ void render_thread() {
         wav.write(out, n);
         const float vol = (float)volume() / 100.0f;   // relu à chaque tampon : le menu en jeu le change
         if (vol != 1.0f)
-            for (UINT32 i = 0; i < 2 * n; i++) out[i] *= vol;
+            for (UINT32 i = 0; i < (UINT32)canaux() * n; i++) out[i] *= vol;
         d.render->ReleaseBuffer(n, 0);
     }
 }
@@ -241,15 +248,16 @@ std::vector<float> g_tampon;
 
 void SDLCALL remplir(void*, SDL_AudioStream* s, int manque, int) {
     if (manque <= 0) return;
-    const uint32_t n = (uint32_t)(manque / 8);   // trames stéréo flottantes
+    const uint32_t ch = (uint32_t)canaux();
+    const uint32_t n = (uint32_t)(manque / (4 * ch));   // trames flottantes
     if (!n) return;
-    if (g_tampon.size() < 2 * (size_t)n) g_tampon.resize(2 * (size_t)n);
+    if (g_tampon.size() < ch * (size_t)n) g_tampon.resize(ch * (size_t)n);
     float* out = g_tampon.data();
     g_mix(out, n);
     g_wav.write(out, n);
     if (g_vol != 1.0f)
-        for (uint32_t i = 0; i < 2 * n; i++) out[i] *= g_vol;
-    SDL_PutAudioStreamData(s, out, (int)(n * 8));
+        for (uint32_t i = 0; i < ch * n; i++) out[i] *= g_vol;
+    SDL_PutAudioStreamData(s, out, (int)(n * 4 * ch));
 }
 
 void ouvrir_sdl() {
@@ -258,7 +266,7 @@ void ouvrir_sdl() {
     if (const char* p = getenv("RECOMP_AUDIO_WAV")) g_wav.open(p);
     for (int essai = 0;; essai++) {
         if (SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-            const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, 48000};
+            const SDL_AudioSpec spec{SDL_AUDIO_F32, canaux(), 48000};   // (6 : 5.1, l'ordre de SDL)
             // ≈ 10 ms par rappel (comme la période de WASAPI)
             SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "480");
             if (SDL_AudioStream* s = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, remplir, nullptr)) {
@@ -268,9 +276,9 @@ void ouvrir_sdl() {
                 const char* nom = SDL_GetAudioDeviceName(SDL_GetAudioStreamDevice(s));
                 g_active = true;
                 SDL_ResumeAudioStreamDevice(s);
-                HLOG("audio", "SDL audio output opened on '%s' (%s): 48 kHz stereo float → device %d Hz, %d channels "
-                              "(buffer of %d frames)", nom ? nom : "?", SDL_GetCurrentAudioDriver(), dev.freq, dev.channels,
-                     frames);
+                HLOG("audio", "SDL audio output opened on '%s' (%s): 48 kHz %s float → device %d Hz, %d channels "
+                              "(buffer of %d frames)", nom ? nom : "?", SDL_GetCurrentAudioDriver(),
+                     canaux() == 2 ? "stereo" : "5.1", dev.freq, dev.channels, frames);
                 return;
             }
         }
@@ -295,6 +303,57 @@ void start(MixFn mix) {
 #endif
 }
 bool active() { return g_active.load(std::memory_order_relaxed); }
+
+namespace {
+// Canaux du périphérique de sortie par défaut (0 : inconnu), et son masque de haut-parleurs (Windows)
+int canaux_peripherique() {
+#ifdef _WIN32
+    const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);   // (déjà fait autrement par ce fil : sans effet)
+    int n = 0;
+    IMMDeviceEnumerator* en = nullptr;
+    IMMDevice* dev = nullptr;
+    IAudioClient* client = nullptr;
+    WAVEFORMATEX* f = nullptr;
+    if (SUCCEEDED(CoCreateInstance(kCLSID_MMDeviceEnumerator, nullptr, CLSCTX_ALL, kIID_IMMDeviceEnumerator, (void**)&en)) &&
+        SUCCEEDED(en->GetDefaultAudioEndpoint(eRender, eConsole, &dev)) &&
+        SUCCEEDED(dev->Activate(kIID_IAudioClient, CLSCTX_ALL, nullptr, (void**)&client)) &&
+        SUCCEEDED(client->GetMixFormat(&f)) && f) {
+        n = f->nChannels;
+        if (f->wFormatTag == WAVE_FORMAT_EXTENSIBLE && f->cbSize >= 22)
+            g_masque = ((WAVEFORMATEXTENSIBLE*)f)->dwChannelMask;
+        CoTaskMemFree(f);
+    }
+    if (client) client->Release();
+    if (dev) dev->Release();
+    if (en) en->Release();
+    if (SUCCEEDED(co)) CoUninitialize();
+    return n;
+#else
+    SDL_AudioSpec spec{};
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) return 0;
+    const int n = SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr) ? spec.channels : 0;
+    return n;
+#endif
+}
+}  // namespace
+
+int canaux() {
+    static const int n = [] {
+        int voulu = settings().audio_channels;   // 0 auto, 2, 6
+        const char* src = "audio_channels";
+        if (const char* e = getenv("RECOMP_AUDIO_CHANNELS")) voulu = atoi(e), src = "RECOMP_AUDIO_CHANNELS";
+        if (voulu == 2 || voulu == 6) {
+            if (voulu == 6) canaux_peripherique();   // (son masque de haut-parleurs)
+            HLOG("audio", "output: %s (%s)", voulu == 6 ? "5.1" : "stereo", src);
+            return voulu;
+        }
+        const int dev = canaux_peripherique();
+        HLOG("audio", "output: %s (audio_channels = auto: the default output device has %d channel(s)%s)",
+             dev >= 6 ? "5.1" : "stereo", dev, dev ? "" : ", unknown");
+        return dev >= 6 ? 6 : 2;
+    }();
+    return n;
+}
 
 namespace {
 std::atomic<int>& volume_regle() {

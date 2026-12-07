@@ -680,6 +680,7 @@ void reglages_lire() {
         else if (k == "window_mode") g.reglages.sans_bordure = !(v == "windowed" || v == "window" || v == "fenetre");
         else if (k == "language") g.reglages.langue = v.empty() ? "auto" : v;
         else if (k == "vibration") g.reglages.vibration = std::clamp(atoi(v.c_str()), 0, 100);
+        else if (k == "audio_channels") g.reglages.canaux_audio = v == "2" ? 2 : v == "6" ? 6 : 0;
         else if (k == "fsr4_library") g.reglages.fsr4_lib = wide(v);
         else if (k == "volumetric_fog") g.reglages.brouillard = !(v == "false" || v == "0" || v == "off" || v == "non");
         else if (k == "mouse_keyboard") lire_bool(v, &g.reglages.souris);
@@ -732,6 +733,7 @@ void reglages_ecrire() {
         {"window_mode", g.reglages.sans_bordure ? "borderless" : "windowed"},
         {"language", g.reglages.langue},
         {"vibration", std::to_string(g.reglages.vibration)},
+        {"audio_channels", g.reglages.canaux_audio ? std::to_string(g.reglages.canaux_audio) : "auto"},
         {"mouse_keyboard", g.reglages.souris ? "true" : "false"},
     };
 #ifndef _WIN32
@@ -1837,6 +1839,11 @@ void action(int z) {
         reglages_ecrire();
         return;
     case Z_PAD_DEFAUT: pad_par_defaut(); return;
+    case Z_SON_G:
+    case Z_SON_D:
+        cycler(g.reglages.canaux_audio, {0, 2, 6}, z == Z_SON_D ? 1 : -1);
+        reglages_ecrire();
+        return;
     case Z_PRESET_G:
     case Z_PRESET_D: {   // deux préréglages : l'un puis l'autre ; depuis des touches personnalisées, ‹ WASD, › ZQSD
         const int p = prereglage_courant();

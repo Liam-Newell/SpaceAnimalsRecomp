@@ -145,6 +145,15 @@ frame_pacing = true
 )";
 
 // Apparu en 1.2.0 (PR 51 : mode souris du jeu, hle_kbm.cpp)
+// Apparu après la 1.2.0 (son 5.1, issue n° 28 ; audio_out.cpp)
+const char* const kCleAudio = R"(
+; Sortie audio : auto, 2 (stéréo) ou 6 (5.1). auto : 5.1 quand le périphérique de sortie de Windows a 6 canaux ou plus
+; (Paramètres › Son › propriétés du périphérique › Format ou Configurer). Le jeu mixe lui-même en 5.1.
+; Audio output: auto, 2 (stereo) or 6 (5.1). auto: 5.1 when Windows' output device has 6 channels or more (Settings ›
+; Sound › device properties › Format or Configure). The game mixes in 5.1 itself.
+audio_channels = auto
+)";
+
 const char* const kCleSouris = R"(
 ; Souris et clavier : true ou false. La manette émulée devient une paire de Joy-Con 2 et la souris du PC le Joy-Con 2
 ; droit posé comme une souris : le jeu passe dans son mode souris (sensibilité réglable dans ses options). Le curseur
@@ -487,6 +496,12 @@ void apply(const std::string& key, const std::string& val, const char* src) {
         bool b;
         if (parse_bool(v, &b)) (k == "texture_release" ? g_settings.texture_release : g_settings.shaders_on_demand) = b;
         else HLOG("cfg", "%s: %s = '%s' invalid (true or false): ignored", src, k.c_str(), v.c_str());
+    } else if (k == "audio_channels") {
+        const std::string m = lower(trim(v));
+        long n = 0;
+        if (m == "auto") g_settings.audio_channels = 0;
+        else if (parse_int(m, &n) && (n == 2 || n == 6)) g_settings.audio_channels = (int)n;
+        else HLOG("cfg", "%s: audio_channels = '%s' invalid (auto, 2 or 6): ignored", src, v.c_str());
     } else if (k.rfind("pad_", 0) == 0) {   // bouton de manette d'une action (page Contrôles du launcher, onglet Manette)
         int i = 0, e = 0;
         while (i < Settings::PAD_NB && k.compare(4, std::string::npos, kNomsActions[i]) != 0) i++;
@@ -528,6 +543,7 @@ void load_file(const std::string& path, bool create) {
             fputs(kCleCadence, w);
             fputs(kCleGpu, w);
             fputs(kCleSouris, w);
+            fputs(kCleAudio, w);
             fputs(kClePerf, w);   // (sections [performance] puis [menu] : après les réglages sans section)
             fputs(kCleMenu, w);
             fclose(w);
@@ -570,6 +586,7 @@ void load_file(const std::string& path, bool create) {
         if (!vues.count("frame_pacing")) ajout += kCleCadence;
         if (!vues.count("gpu")) ajout += kCleGpu;
         if (!vues.count("mouse_keyboard")) ajout += kCleSouris;
+        if (!vues.count("audio_channels")) ajout += kCleAudio;
         if (!vues.count("staging_arena_mb")) ajout += kClePerf;
         if (!vues.count("show_fps")) ajout += kCleMenu;
         if (!ajout.empty()) {

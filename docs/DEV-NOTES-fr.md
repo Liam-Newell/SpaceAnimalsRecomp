@@ -4106,3 +4106,22 @@ partie.
   (les lignes « fps » du journal suffisent).
 - **Pas essayé** : le menu vu à l'écran avec ces adaptations, la manette (menu, launcher, questions), le mode souris
   avec le menu ouvert, le menu sous Linux au clavier ou à la manette, le .deb installé, une carte AMD, Wayland.
+
+## Son 5.1 (issue n° 28)
+
+Réglage comme le recomp de Mario Kart World (`AUDIO_CHANNELS = auto | 2 | 6`) : `audio_channels = auto | 2 | 6`, auto
+par défaut ; `RECOMP_AUDIO_CHANNELS` passe devant pour les essais. `audio_out::canaux()` décide une fois : auto vaut 6
+quand le format de mixage du périphérique de sortie par défaut a 6 canaux ou plus (WASAPI `GetMixFormat` ; SDL sous
+Linux). Le jeu apprend ce nombre (`GetActiveAudioDeviceChannelCountForOutput`) et ouvre un flux à 6 canaux, FL FR FC
+LFE BL BR, passé tel quel : les tampons des flux et le mixeur ont les canaux de la sortie, un flux stéréo va aux deux
+enceintes avant. WASAPI reçoit le masque 5.1 du périphérique (arrière 0x3F ou côtés 0x60F, mêmes places dans la trame),
+sinon 0x3F, AUTOCONVERTPCM convertissant au besoin. `RECOMP_AUDIO_WAV` enregistre aux canaux de la sortie.
+
+Vérifié sous Windows 11 :
+- périphérique à 2 canaux (MOTU M, auto) : stéréo, le jeu ouvre un flux stéréo, comme avant ;
+- 5.1 imposé sur ce périphérique, mixage enregistré : la musique du titre a ses propres canaux arrière (RMS 0,0068
+  contre 0,012 à l'avant), centre et caisson muets là ; Windows replie en stéréo ;
+- ampli 5.1 en HDMI (QBQ90S, audio HDMI NVIDIA, auto) : « the default output device has 6 channel(s) », masque 0x60F,
+  le jeu ouvre un flux à 6 canaux.
+
+Launcher › Réglages › Sortie audio et F1 › Jeu › Sortie audio, au prochain lancement.

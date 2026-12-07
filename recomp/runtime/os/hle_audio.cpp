@@ -1,5 +1,6 @@
-// Audio HLE, niveau API (nn::audio, API « flux » de la Switch 2) : sortie stéréo, entrée micro absente.
-// Chaque flux de sortie du jeu a un tampon de 100 ms (stéréo flottant, 48 kHz) que le mixeur vide au
+// Audio HLE, niveau API (nn::audio, API « flux » de la Switch 2) : sortie stéréo ou 5.1 (audio_out::canaux), entrée
+// micro absente. Chaque flux de sortie du jeu a un tampon de 100 ms (flottant, 48 kHz, aux canaux de la sortie) que le
+// mixeur vide au
 // rythme de la carte son (audio_out.cpp, WASAPI) ; sans périphérique, une horloge virtuelle le vide à
 // 48 kHz (comportement d'avant, muet). L'événement de notification d'un flux est créé par le SDK
 // lui-même (nn::os::CreateSystemEvent appelé depuis le natif) puis signalé quand il y a de la place.
@@ -24,7 +25,7 @@ struct Stream {
     bool started = false;
     uint32_t rate = 48000, channels = 2, fmt = 5;
     uint32_t capacity = 4800;        // trames (100 ms à 48 kHz)
-    std::vector<float> ring;         // capacity trames stéréo flottantes
+    std::vector<float> ring;         // capacity trames flottantes de audio_out::canaux() canaux
     uint32_t rd = 0, fill = 0;       // position de lecture, trames en attente
     double vdrain = 0;               // horloge virtuelle : trames dues (fraction comprise)
     float gain = 1.0f;               // SetOutputStreamGain
@@ -40,7 +41,8 @@ std::atomic<uint32_t> g_peak_bits{0};   // crête du mixage depuis le dernier bi
 
 Stream& get_stream(uint64_t key) {
     Stream& s = g_streams[key];
-    if (s.ring.size() != 2ull * s.capacity) s.ring.assign(2ull * s.capacity, 0.0f);
+    const size_t ch = (size_t)audio_out::canaux();
+    if (s.ring.size() != ch * s.capacity) s.ring.assign(ch * s.capacity, 0.0f);
     return s;
 }
 
@@ -61,7 +63,8 @@ void drain_virtual(Stream& s) {
 
 // Mixeur appelé par le fil de rendu audio (audio_out.cpp), au rythme de la carte son.
 void mix(float* out, uint32_t n) {
-    memset(out, 0, (size_t)n * 8);
+    const uint32_t ch = (uint32_t)audio_out::canaux();
+    memset(out, 0, (size_t)n * 4 * ch);
     std::vector<std::shared_ptr<KObject>> sig;
     {
         std::lock_guard<std::mutex> lk(g_lk);
@@ -70,8 +73,7 @@ void mix(float* out, uint32_t n) {
             const uint32_t m = std::min(n, s.fill);
             for (uint32_t i = 0; i < m; i++) {
                 const uint32_t j = (s.rd + i) % s.capacity;
-                out[2 * i] += s.ring[2 * j] * s.gain;
-                out[2 * i + 1] += s.ring[2 * j + 1] * s.gain;
+                for (uint32_t c = 0; c < ch; c++) out[ch * i + c] += s.ring[ch * j + c] * s.gain;
             }
             s.rd = (s.rd + m) % s.capacity;
             s.fill -= m;
@@ -82,7 +84,7 @@ void mix(float* out, uint32_t n) {
         }
     }
     float peak = 0.0f;
-    for (uint32_t i = 0; i < 2 * n; i++) {
+    for (uint32_t i = 0; i < ch * n; i++) {
         out[i] = std::clamp(out[i], -1.0f, 1.0f);
         peak = std::max(peak, std::fabs(out[i]));
     }
@@ -157,7 +159,8 @@ void open_stream(CPUState* ctx, uint64_t s, uint64_t ev, uint64_t fmt) {
     get_stream(s);   // tampon alloué
 }
 
-// Une trame du format du jeu → stéréo flottant (mono dupliqué, 5.1 replié : FL FR FC LFE BL BR)
+// Une trame du format du jeu → les canaux de la sortie (FL FR FC LFE BL BR) : en 5.1, un flux 5.1 passe tel quel, un
+// flux stéréo va aux deux enceintes avant ; en stéréo, mono dupliqué, 5.1 replié
 inline float sample(const Stream& s, const uint8_t* p, uint64_t idx) {
     switch (s.fmt) {
     case 1: return ((const int8_t*)p)[idx] / 128.0f;
@@ -166,8 +169,20 @@ inline float sample(const Stream& s, const uint8_t* p, uint64_t idx) {
     default: return ((const float*)p)[idx];
     }
 }
-void read_frame(const Stream& s, const uint8_t* p, uint64_t i, float* l, float* r) {
+void read_frame(const Stream& s, const uint8_t* p, uint64_t i, float* o, uint32_t ch) {
     const uint64_t b = i * s.channels;
+    if (ch == 6) {
+        for (uint32_t c = 0; c < 6; c++) o[c] = 0.0f;
+        if (s.channels >= 6) {
+            for (uint32_t c = 0; c < 6; c++) o[c] = sample(s, p, b + c);
+        } else {
+            o[0] = sample(s, p, b);
+            o[1] = s.channels >= 2 ? sample(s, p, b + 1) : o[0];
+        }
+        return;
+    }
+    float* l = &o[0];
+    float* r = &o[1];
     if (s.channels == 1) {
         *l = *r = sample(s, p, b);
     } else if (s.channels >= 6) {
@@ -230,12 +245,12 @@ void a_write(CPUState* ctx) {   // (type*, data, frames) → trames acceptées
     const int32_t n = (int32_t)ctx->x[2];
     const int32_t acc = std::max(0, std::min<int32_t>(n, (int32_t)(s.capacity - s.fill)));
     const uint8_t* src = (const uint8_t*)ctx->x[1];
+    const uint32_t ch = (uint32_t)audio_out::canaux();
     for (int32_t i = 0; i < acc; i++) {
-        float l = 0.0f, r = 0.0f;
-        if (src) read_frame(s, src, (uint64_t)i, &l, &r);
+        float t[6] = {};
+        if (src) read_frame(s, src, (uint64_t)i, t, ch);
         const uint32_t j = (s.rd + s.fill) % s.capacity;
-        s.ring[2 * j] = l;
-        s.ring[2 * j + 1] = r;
+        for (uint32_t c = 0; c < ch; c++) s.ring[ch * j + c] = t[c];
         s.fill++;
     }
     s.written += acc;
@@ -269,16 +284,10 @@ void a_gain(CPUState* ctx) {   // SetOutputStreamGain(type*, float gain, TimeSpa
     ctx->x[0] = 0;
 }
 void a_zero(CPUState* ctx) { ctx->x[0] = 0; }
-// Nombre de canaux de la sortie active, demandé par le jeu. 2 : le jeu ouvre un flux stéréo. RECOMP_AUDIO_CHANNELS=6
-// (essai, issue n° 28 : son 5.1) : annonce six canaux pour voir quel flux le jeu ouvre ; un flux à six canaux est
-// alors replié en stéréo (read_frame), la sortie de Windows restant stéréo.
+// Nombre de canaux de la sortie active, demandé par le jeu (issue n° 28) : ceux de la sortie (audio_out::canaux,
+// réglage audio_channels). 6 : le jeu ouvre un flux 5.1, passé tel quel à Windows ; 2 : un flux stéréo, comme avant.
 void a_channels(CPUState* ctx) {
-    static const int n = [] {
-        const char* e = getenv("RECOMP_AUDIO_CHANNELS");
-        const int v = e ? atoi(e) : 2;
-        if (e) HLOG("audio", "active output device announced to the game with %d channels (RECOMP_AUDIO_CHANNELS)", v);
-        return v == 6 || v == 1 ? v : 2;
-    }();
+    const int n = audio_out::canaux();
     static int dits = 0;
     if (dits++ < 3) HLOG("audio", "the game asks for the channel count of the output device: %d", n);
     ctx->x[0] = (uint64_t)n;
