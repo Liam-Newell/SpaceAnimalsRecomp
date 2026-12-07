@@ -49,6 +49,7 @@ std::vector<std::pair<std::string, std::string>> settings_lignes(const Settings&
         {"volumetric_fog", s.volumetric_fog ? "true" : "false"},
         {"mouse_speed", std::to_string(s.mouse_speed)},
         {"local_players", std::to_string(s.local_players)},
+        {"stick_aim_speed", std::to_string(s.stick_aim_speed)},
         {"menu_size", s.menu_size == 1 ? "small" : s.menu_size == 3 ? "large" : "medium"},
     };
     for (int i = 0; i < Settings::K_NB; i++) {

@@ -1591,7 +1591,11 @@ void page_joueurs() {
     wchar_t v[96];
     swprintf(v, 96, L"%d", nj);
     selecteur(y, nj == 1 ? T("jou_un") : v, Z_JOUEURS_G, Z_JOUEURS_D);
-    y += 54;
+    y += 38;
+    libelle(y, "jou_visee", "jou_visee_aide");   // (même nom que le menu en jeu : Contrôles › Visée de l'artilleur)
+    swprintf(v, 96, L"%d %%", g.reglages.visee);
+    selecteur(y, v, Z_VISEE_G, Z_VISEE_D, nj > 1);
+    y += 50;
     if (nj == 1) {
         texte_lignes(T("jou_note_un"), F_PETIT, PX0 + 24, y, PX1 - PX0 - 48, GRIS);
         return;

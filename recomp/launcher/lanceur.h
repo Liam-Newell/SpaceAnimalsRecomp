@@ -115,7 +115,7 @@ enum Zone : int {
     Z_SOURIS_B0, Z_SOURIS_B_FIN = Z_SOURIS_B0 + 2 * NB_BOUTONS_SOURIS - 1,  // ‹ › du bouton de chaque bouton de la souris
     // onglet Joueurs (co-op local) : joueurs en local, « tout rendre », carte des joueurs de l'accueil ; par joueur : sa
     // ligne (rendre sa manette), ‹ › (échanger avec le joueur d'avant, d'après)
-    Z_ONGLET_JOUEURS, Z_JOUEURS_G, Z_JOUEURS_D, Z_JOUEURS_RENDRE, Z_ACCUEIL_JOUEURS,
+    Z_ONGLET_JOUEURS, Z_JOUEURS_G, Z_JOUEURS_D, Z_JOUEURS_RENDRE, Z_ACCUEIL_JOUEURS, Z_VISEE_G, Z_VISEE_D,
     Z_JOUEUR0, Z_JOUEUR_FIN = Z_JOUEUR0 + 3, Z_JOUEURG0, Z_JOUEURG_FIN = Z_JOUEURG0 + 3, Z_JOUEURD0,
     Z_JOUEURD_FIN = Z_JOUEURD0 + 3,
     // onglet Manette : ‹ › le joueur dont les boutons sont montrés (chacun les siens), le bandeau (ouvre la liste des
@@ -184,6 +184,7 @@ struct ReglagesJeu {   // recomp.ini du jeu
     int souris_vitesse = 100;
     int souris_boutons[NB_BOUTONS_SOURIS] = {K_R, K_ZR, K_RSTICK, -1, -1, -1, -1};
     int joueurs = 4;   // co-op local : joueurs en local, 1 à 4 (local_players ; 1 : toutes les manettes au joueur 1)
+    int visee = 100;   // campagne en co-op : vitesse de la visée de l'artilleur au stick droit, en % (stick_aim_speed)
 };
 
 // Manettes vues par le launcher (manette.cpp, SDL3 : onglet Manette de la page Contrôles)

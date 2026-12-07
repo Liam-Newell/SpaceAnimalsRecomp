@@ -4171,3 +4171,26 @@ son jeu.
   - Mêmes noms des deux côtés, comme le recomp de Mario Kart World (un seul fichier de réglages écrit par le launcher et
     le menu F1, mêmes noms d'onglets et de pages) : Contrôles › Clavier, Manette, Joueurs. Les pages du jeu étaient
     « Boutons de la manette », « Touches du clavier » et « Joueurs et manettes ».
+
+**Campagne en co-op : pilote et artilleur (2026-12-07).** Le co-op local de la campagne (« Co-op : local ») n'est pas
+un écran partagé : un joueur pilote, l'autre est artilleur, et sur la console chacun tient un Joy-Con 2 seul,
+l'artilleur visant avec son capteur souris (page d'explication du jeu). Le jeu n'accepte alors que des Joy-Con 2 seuls
+(`SetSupportedNpadStyleSet 0x6000`, styles 13 et 14), et `ShowControllerSupport` demande 2 joueurs (demande
+`02 02 00 01`). Le joueur 2 était présenté en manette Pro, refusée sans rien dire : le jeu comptait 1 joueur et
+rouvrait l'écran des manettes toutes les 3 s.
+- `svc_hid.cpp` : quand seuls les Joy-Con 2 seuls sont acceptés (ni manette Pro ni paire), les joueurs 1 et 3 sont
+  présentés en Joy-Con 2 gauche, 2 et 4 en droit (`style_seul`), leur état écrit dans les LIFO JoyLeft et JoyRight
+  (+0xa18 et +0xd68, après JoyDual) avec le type de périphérique et l'attribut « connecté » du côté. De retour aux
+  menus (manette Pro de nouveau acceptée), ils redeviennent des manettes Pro. `GetSupportedNpadStyleSet` répond aussi
+  dans ce mode, pour que le jeu demande les capteurs de mouvement.
+- `hle_kbm.cpp` : les fonctions Jcms et des capteurs de mouvement sont désormais toujours remplacées. Le joueur 1 en
+  mode souris garde la souris du PC. Un joueur présenté en Joy-Con 2 seul a un capteur souris sur ce Joy-Con, nourri
+  par le stick droit de sa manette (`host_player_aim`, courbe v·|v|, 1500 comptes par seconde à fond fois
+  `stick_aim_speed` %) ; il est posé, et le capteur de mouvement le dit couché sur la tranche, dès que ce stick a
+  servi : c'est ce qui fait passer le jeu en visée à la souris. Le stick de pilotage d'un Joy-Con tenu à
+  l'horizontale est le gauche : pas de conflit. Les autres : aucun capteur, un état nul, comme avant.
+- Réglage `stick_aim_speed` (10 à 400 %, 100 par défaut) : F1 › Contrôles › Visée de l'artilleur (vaut tout de suite)
+  et Launcher › Contrôles › Joueurs.
+- Vérifié en jeu : « 2 to 2 players: 2 » une fois, joueurs présentés en Joy-Con 2 gauche et droit, le jeu lit le
+  capteur souris du Joy-Con droit du joueur 2 et les capteurs de mouvement, carte de la galaxie atteinte avec les
+  invites des boutons des Joy-Con. Essai : 7 scénarios de plus dans `essai_coop` (43).

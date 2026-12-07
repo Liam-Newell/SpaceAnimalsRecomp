@@ -4315,3 +4315,26 @@ way.
   - Same names in both, as in the Mario Kart World recomp (one settings file written by the launcher and the F1 menu,
     same tab and page names): Controls › Keyboard, Controller, Players. The in-game pages were "Controller buttons",
     "Keyboard keys" and "Players and controllers".
+
+**Co-op campaign: pilot and gunner (2026-12-07).** The campaign's local co-op ("Co-op: Local") is not split screen:
+one player pilots, the other is the gunner, and on the console each holds a single Joy-Con 2, the gunner aiming with
+its mouse sensor (the game's own explanation page). The game then accepts only single Joy-Con 2 controllers
+(`SetSupportedNpadStyleSet 0x6000`, styles 13 and 14), and `ShowControllerSupport` asks for 2 players (request
+`02 02 00 01`). Player 2 was shown as a Pro controller, refused without a word: the game counted 1 player and opened
+the controller screen again every 3 s.
+- `svc_hid.cpp`: when only single Joy-Con 2 are accepted (no Pro controller, no pair), players 1 and 3 are shown as
+  a left Joy-Con 2, 2 and 4 as a right one (`style_seul`), their state written to the JoyLeft and JoyRight LIFOs
+  (+0xa18 and +0xd68, after JoyDual) with the left or right device type and "connected" attribute. Back in the menus
+  (Pro controller accepted again), they become Pro controllers again. `GetSupportedNpadStyleSet` answers in this mode
+  too, so the game requests the motion sensors.
+- `hle_kbm.cpp`: the Jcms and six-axis functions are now always replaced. Player 1 in mouse mode keeps the PC mouse.
+  A player shown as a single Joy-Con 2 gets a mouse sensor on that Joy-Con, fed by their controller's right stick
+  (`host_player_aim`, curve v·|v|, 1500 counts per second at full tilt times `stick_aim_speed` %); it is laid down,
+  and the motion sensor says it lies on its side, from the first time that stick moves: that is what puts the game
+  into mouse aiming. The steering stick of a Joy-Con held sideways is the left one: no conflict. Everyone else: no
+  sensor, an empty state, as before.
+- Setting `stick_aim_speed` (10 to 400 %, default 100): F1 › Controls › Gunner aim speed (applies at once) and
+  Launcher › Controls › Players.
+- Checked in game: "2 to 2 players: 2" once, players shown as a left and a right Joy-Con 2, the game reads player 2's
+  right Joy-Con mouse sensor and the motion sensors, galaxy map reached with Joy-Con button prompts. Test: 7 more
+  scenarios in `essai_coop` (43).

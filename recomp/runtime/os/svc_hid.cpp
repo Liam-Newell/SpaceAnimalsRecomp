@@ -32,6 +32,7 @@
 #include <cstring>
 #include <mutex>
 #include <set>
+#include <string>
 #include <thread>
 
 namespace hos {
@@ -49,6 +50,16 @@ constexpr uint32_t ATTR_CONNECTE = 1u << 0, ATTR_JOYDUAL = ATTR_CONNECTE | (1u <
 
 constexpr uint32_t STYLE_JOYDUAL = 1u << 2;
 
+// Un Joy-Con 2 seul, tenu à l'horizontale (bits 13 et 14, gauche et droit : même ordre que les bits 3 et 4 de la Switch
+// 1) : la campagne en co-op local n'accepte que ceux-là (SetSupportedNpadStyleSet 0x6000, le 2026-12-07), un joueur pilote,
+// l'autre est artilleur et vise avec le capteur souris de son Joy-Con (hle_kbm.cpp). LIFO JoyLeft et JoyRight (après
+// JoyDual, même taille), Joy-Con gauche ou droit (types de périphérique de la Switch 1), attribut « Joy-Con gauche (ou
+// droit) connecté ».
+constexpr uint32_t STYLE_JOYLEFT2 = 1u << 13, STYLE_JOYRIGHT2 = 1u << 14, STYLES_SEUL = STYLE_JOYLEFT2 | STYLE_JOYRIGHT2;
+constexpr uint64_t LIFO_JOYLEFT = 0xa18, LIFO_JOYRIGHT = 0xd68;
+constexpr uint32_t DEVICE_JOYLEFT = 1u << 4, DEVICE_JOYRIGHT = 1u << 5;
+constexpr uint32_t ATTR_JOYLEFT = ATTR_CONNECTE | (1u << 2), ATTR_JOYRIGHT = ATTR_CONNECTE | (1u << 4);
+
 // Paire de Joy-Con 2 présentée comme le fait la console : selon les styles que le jeu accepte à cet instant
 // (SetSupportedNpadStyleSet, commande 100), « joycon-dual-ms » (bit 12) s'il est accepté, sinon une paire de Joy-Con
 // ordinaire (bit 2), sinon une manette Pro. Le jeu n'accepte le bit 12 que pour son mode souris (input.set_joycon_mode,
@@ -57,7 +68,28 @@ constexpr uint32_t STYLE_JOYDUAL = 1u << 2;
 // (FullKey et JoyDual) reçoivent chaque état.
 std::atomic<uint32_t> g_styles_acceptes{STYLE_JOYDUAL};
 bool joycon2() { return settings().mouse_keyboard; }
+
+// Joy-Con 2 seul du joueur j quand le jeu n'accepte qu'un Joy-Con seul (aucune manette Pro, aucune paire) : gauche pour
+// les joueurs 1 et 3, droit pour 2 et 4 (comme une paire partagée entre deux joueurs), l'autre si le jeu n'accepte que
+// lui ; 0 sinon. La manette du joueur reste celle qu'il tient : seul ce que voit le jeu change.
+uint32_t style_seul(int j) {
+    const uint32_t a = g_styles_acceptes.load();
+    if (!(a & STYLES_SEUL) || (a & (STYLE_FULLKEY | STYLE_JOYDUAL | STYLE_JOYDUAL2))) return 0;
+    const uint32_t voulu = j % 2 ? STYLE_JOYRIGHT2 : STYLE_JOYLEFT2;
+    return (a & voulu) ? voulu : (a & STYLES_SEUL);
+}
+uint32_t device_de(uint32_t style) {
+    return style == STYLE_FULLKEY ? DEVICE_FULLKEY : style == STYLE_JOYLEFT2 ? DEVICE_JOYLEFT
+                                                   : style == STYLE_JOYRIGHT2 ? DEVICE_JOYRIGHT : DEVICE_JOYDUAL;
+}
+const char* nom_style(uint32_t s) {
+    return s == STYLE_JOYDUAL2 ? "a Joy-Con 2 pair with mouse (joycon-dual-ms)" : s == STYLE_JOYDUAL ? "a Joy-Con pair (joycon-dual)"
+           : s == STYLE_JOYLEFT2 ? "a left Joy-Con 2 held sideways" : s == STYLE_JOYRIGHT2 ? "a right Joy-Con 2 held sideways"
+                                                                                         : "a Pro controller";
+}
+
 uint32_t style_npad() {
+    if (const uint32_t s = style_seul(0)) return s;
     if (!joycon2()) return STYLE_FULLKEY;
     static std::atomic<uint32_t> dernier{STYLE_JOYDUAL};   // aucun style connu accepté (0 pendant un changement) : on garde
     const uint32_t a = g_styles_acceptes.load();
@@ -78,7 +110,8 @@ std::atomic<uint32_t> g_hold_type{1};   // NpadJoyHoldType : 0 vertical, 1 horiz
 // Style des joueurs 2 à 4 (co-op local) : une manette Pro si le jeu l'accepte (ou n'a encore rien dit), sinon une paire
 // de Joy-Con ordinaire, que le jeu demande dans certains modes et sans laquelle il refuse la manette sans rien dire
 // (voir style_npad) ; jamais le style souris (bit 12), réservé au joueur 1.
-uint32_t style_autres() {
+uint32_t style_autres(int j = 1) {
+    if (const uint32_t s = style_seul(j)) return s;
     const uint32_t a = g_styles_acceptes.load();
     if (!a || (a & STYLE_FULLKEY)) return STYLE_FULLKEY;
     if (a & (STYLE_JOYDUAL | STYLE_JOYDUAL2)) return STYLE_JOYDUAL;
@@ -104,7 +137,7 @@ uint8_t* npad(uint8_t* m, int joueur) { return m + NPAD_BASE + (uint64_t)joueur 
 // (FullKey et JoyDual) prêts : push_npad écrit dans les deux pour une paire de Joy-Con
 void write_static(uint8_t* m, int joueur = 0) {
     uint8_t* n = npad(m, joueur);
-    const uint32_t style = joueur ? style_autres() : style_npad();
+    const uint32_t style = joueur ? style_autres(joueur) : style_npad();
     const bool dual = joueur ? style == STYLE_JOYDUAL : joycon2();
     st<uint32_t>(n + 0x00, style);
     st<uint32_t>(n + 0x04, 0);            // assignation : double
@@ -118,7 +151,9 @@ void write_static(uint8_t* m, int joueur = 0) {
     st<uint32_t>(n + 0x24, 0xe6e6e6);
     st<uint64_t>(n + LIFO_FULLKEY + 8, LIFO_N);
     if (dual || joueur) st<uint64_t>(n + LIFO_JOYDUAL + 8, LIFO_N);
-    st<uint32_t>(n + 0x4188, dual ? DEVICE_JOYDUAL : DEVICE_FULLKEY);
+    st<uint64_t>(n + LIFO_JOYLEFT + 8, LIFO_N);
+    st<uint64_t>(n + LIFO_JOYRIGHT + 8, LIFO_N);
+    st<uint32_t>(n + 0x4188, (style & STYLES_SEUL) ? device_de(style) : dual ? DEVICE_JOYDUAL : DEVICE_FULLKEY);
     st<uint64_t>(n + 0x4190, (1u << 13) | (1u << 14) | (1u << 15));   // utilise +, -, croix
     for (int i = 0; i < 3; i++) st<uint32_t>(n + 0x419c + 4 * i, 4);   // batteries pleines
     if (joueur) return;
@@ -157,18 +192,26 @@ void lifo_push(uint8_t* L, uint64_t sample, const HostPad& p, uint32_t attr) {
 // joueurs 2 à 4)
 void push_npad(uint8_t* m, uint64_t sample, const HostPad& p, int joueur = 0) {
     uint8_t* n = npad(m, joueur);
-    if (joueur || joycon2()) {
-        const uint32_t s = joueur ? style_autres() : style_npad();
+    if (joueur || joycon2() || style_seul(0)) {
+        const uint32_t s = joueur ? style_autres(joueur) : style_npad();
         if (ld<uint32_t>(n) != s) {
             st<uint32_t>(n, s);
-            st<uint32_t>(n + 0x4188, s == STYLE_FULLKEY ? DEVICE_FULLKEY : DEVICE_JOYDUAL);
-            HLOG("hid", "player %d now shown as %s (styles accepted by the game: 0x%x)", joueur + 1,
-                 s == STYLE_JOYDUAL2 ? "a Joy-Con 2 pair with mouse (joycon-dual-ms)"
-                 : s == STYLE_JOYDUAL ? "a Joy-Con pair (joycon-dual)" : "a Pro controller",
+            st<uint32_t>(n + 0x4188, device_de(s));
+            HLOG("hid", "player %d now shown as %s (styles accepted by the game: 0x%x)", joueur + 1, nom_style(s),
                  g_styles_acceptes.load());
             kernel_signal(evenement_styles().obj.get(), true);
         }
-        if (s != STYLE_FULLKEY) lifo_push(n + LIFO_JOYDUAL, sample, p, ATTR_JOYDUAL);
+        if (s == STYLE_JOYDUAL || s == STYLE_JOYDUAL2) lifo_push(n + LIFO_JOYDUAL, sample, p, ATTR_JOYDUAL);
+        // Joy-Con seul : son LIFO (les deux, au cas où le jeu lirait l'autre ; chacun avec ses attributs)
+        if (s & STYLES_SEUL) {
+            lifo_push(n + LIFO_JOYLEFT, sample, p, ATTR_JOYLEFT);
+            lifo_push(n + LIFO_JOYRIGHT, sample, p, ATTR_JOYRIGHT);
+        }
+    } else if (ld<uint32_t>(n) != STYLE_FULLKEY) {   // (sortie d'un mode à Joy-Con seuls : manette Pro de nouveau)
+        st<uint32_t>(n, STYLE_FULLKEY);
+        st<uint32_t>(n + 0x4188, DEVICE_FULLKEY);
+        HLOG("hid", "player 1 now shown as a Pro controller (styles accepted by the game: 0x%x)", g_styles_acceptes.load());
+        kernel_signal(evenement_styles().obj.get(), true);
     }
     lifo_push(n + LIFO_FULLKEY, sample, p, ATTR_CONNECTE);
 }
@@ -209,9 +252,7 @@ void input_thread() {
                 connectes[j] = on;
                 if (on) write_static(m, j);
                 else disconnect_npad(m, ++samples[j], j);
-                HLOG("hid", "player %d %s", j + 1,
-                     !on ? "disconnected"
-                     : style_autres() == STYLE_JOYDUAL ? "connected as a Joy-Con pair" : "connected as a Pro controller");
+                HLOG("hid", "player %d %s%s", j + 1, on ? "connected as " : "disconnected", on ? nom_style(style_autres(j)) : "");
             }
             if (on) push_npad(m, ++samples[j], pj, j);
         }
@@ -303,10 +344,10 @@ std::shared_ptr<Service> make_hid(const char* n) {
         if (r.cmd == 100 && r.in_size >= 4) {   // SetSupportedNpadStyleSet(styles, aruid) : suivi pour la paire de Joy-Con 2
             const uint32_t s = r.arg<uint32_t>(0);
             static std::atomic<int> nlog{0};
-            if (g_styles_acceptes.exchange(s) != s && joycon2() && nlog++ < 40)
+            if (g_styles_acceptes.exchange(s) != s && nlog++ < 40)   // (co-op : le style des joueurs 2 à 4 en dépend)
                 HLOG("hid", "SetSupportedNpadStyleSet: styles 0x%x accepted by the game", s);
         }
-        if (r.cmd == 101 && joycon2()) {   // GetSupportedNpadStyleSet(aruid) → styles acceptés
+        if (r.cmd == 101 && (joycon2() || (g_styles_acceptes.load() & STYLES_SEUL))) {   // GetSupportedNpadStyleSet(aruid)
             // Le jeu en déduit, à la création de sa fenêtre, pour quels styles demander les capteurs de mouvement
             // (main+0xba68b5c : GetSixAxisSensorHandles avec les styles acceptés) ; 0 : aucun capteur, et sans
             // capteur le mode souris ne s'allume jamais (player_input.vscript, Joy-Con droit couché sur la tranche).
@@ -361,6 +402,16 @@ void show_controller_support(CPUState* ctx) {
     if (max > 0) n = std::min(n, max);
     HLOG("hid", "controller applet (nn::hid::ShowControllerSupport), %d to %d players: %d%s", min, max, n,
          n < min ? " (fewer than asked: a controller joins on its first press)" : "");
+    if (arg) {   // le reste de la demande (styles autorisés, mode un joueur…), une fois par demande différente
+        static std::mutex lk;
+        static std::set<std::string> vues;
+        char b[3 * 24 + 1] = {};
+        for (int i = 0; i < 24; i++) snprintf(b + 3 * i, 4, "%02x ", (uint8_t)arg[i]);
+        std::lock_guard<std::mutex> g(lk);
+        if (vues.insert(b).second)
+            HLOG("hid", "controller applet request: %s(styles accepted now 0x%x, player 2 shown as 0x%x)", b,
+                 g_styles_acceptes.load(), style_autres());
+    }
     if (info) {
         info[0] = (uint8_t)(int8_t)n;
         const uint32_t no1 = 0;
@@ -377,6 +428,12 @@ struct Registrar {
 } g_reg;
 
 }  // namespace
+
+uint32_t hid_npad_style(int player) {   // (gfx.h) style écrit dans la mémoire partagée de hid pour ce joueur
+    if (player < 0 || player >= HOST_MAX_PLAYERS) return 0;
+    uint8_t* m = kernel_shmem_ptr(hid_shmem().get());
+    return m ? ld<uint32_t>(npad(m, player)) : 0;
+}
 
 void hle_hid_init() {
     if (override_export("_ZN2nn3hid18SendVibrationValueERKNS0_21VibrationDeviceHandleERKNS0_14VibrationValueE",

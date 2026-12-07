@@ -17,6 +17,15 @@
 // la fenêtre du jeu a le focus ; le gauche est présent, levé, immobile. Les boutons de la souris appuient sur des boutons
 // de la manette (input.cpp, réglages mouse_left…) ; le clavier pilote la manette comme d'habitude.
 //
+// Campagne en co-op local (2026-12-07) : le jeu n'y accepte qu'un Joy-Con 2 seul par joueur (svc_hid.cpp, style_seul) ;
+// l'un pilote au stick, l'autre est artilleur et vise avec le capteur souris de son Joy-Con, posé sur la table. Chaque
+// joueur présenté en Joy-Con 2 seul a donc un capteur, nourri par le stick droit de sa manette (input.cpp,
+// host_player_aim ; réglage stick_aim_speed) : le stick penché déplace la visée, de plus en plus vite vers le bord. Le
+// Joy-Con est dit posé, et couché sur la tranche (capteur de mouvement), dès que ce stick a servi : c'est ainsi que le
+// jeu passe en visée à la souris. Le stick de pilotage d'un Joy-Con tenu à l'horizontale est le gauche : pas de
+// conflit. Les autres joueurs, et le joueur 1 sans mode souris, n'ont ni capteur souris ni capteur de mouvement, comme
+// quand ces fonctions n'étaient pas remplacées (elles le sont désormais toujours).
+//
 // JcmsState (0x20 octets, lu dans le jeu et dans nn::hid::detail::GetJcmsStates : LIFO de 17 états de 0x28 octets
 // par poignée, comme ceux des Npad) : { s64 (horodatage ?), s64 n° d'échantillon (+8), s32 dx (+0x10), s32 dy
 // (+0x14), u32 attributs (+0x18 : bit 0 capteur présent, bit 1 posé), u32 réservé }. Le plus récent d'abord.
@@ -118,10 +127,21 @@ struct Capteur {
     JcmsState s[JCMS_N] = {};   // s[0] : le plus récent
     int n = 0;
     std::chrono::steady_clock::time_point dernier{};
+    double reste_x = 0, reste_y = 0;   // fractions de déplacement pas encore envoyées
 };
 std::mutex g_jlk;
-Capteur g_capteurs[2];          // Joy-Con 2 gauche, droit du joueur 1
-double g_reste_x = 0, g_reste_y = 0;   // fractions de déplacement (mouse_speed) pas encore envoyées
+Capteur g_capteurs[HOST_MAX_PLAYERS][2];   // Joy-Con 2 gauche, droit de chaque joueur
+bool g_pose_stick[HOST_MAX_PLAYERS] = {};  // Joy-Con posé (visée au stick) : dès que le stick droit du joueur a servi
+
+constexpr uint32_t STYLE_SEUL_G = 1u << 13, STYLE_SEUL_D = 1u << 14;   // Joy-Con 2 seul gauche, droit (svc_hid.cpp)
+// côté du Joy-Con 2 seul que le jeu voit pour ce joueur (0 gauche, 1 droit), -1 s'il n'en voit pas un
+int cote_seul(int j) {
+    const uint32_t s = hid_npad_style(j);
+    return s == STYLE_SEUL_G ? 0 : s == STYLE_SEUL_D ? 1 : -1;
+}
+bool souris_du_pc(int j) { return j == 0 && settings().mouse_keyboard; }   // le joueur 1, en mode souris
+// Visée au stick à fond : comptes du capteur par seconde (stick_aim_speed = 100), avant la courbe
+constexpr double VISEE_PLEIN = 1500.0;
 
 // Joy-Con 2 droit posé sur la table comme une souris : tant que la fenêtre du jeu a le focus ; essais :
 // RECOMP_JCMS_CONTACT=0 ou 1 l'impose
@@ -131,8 +151,8 @@ bool pose_souris() {
 }
 
 // nouvel état d'un Joy-Con (g_jlk tenu)
-void produire(int cote) {
-    Capteur& c = g_capteurs[cote];
+void produire(int j, int cote, double dt) {
+    Capteur& c = g_capteurs[j][cote];
     memmove(&c.s[1], &c.s[0], (JCMS_N - 1) * sizeof(JcmsState));
     JcmsState& e = c.s[0];
     const int64_t n = c.s[1].sampling + 1;
@@ -141,15 +161,30 @@ void produire(int cote) {
     e.sampling = n;
     e.attributes = 1u << 0;   // capteur présent
     c.n = std::min(c.n + 1, JCMS_N);
+    if (!souris_du_pc(j)) {   // Joy-Con 2 seul : son stick droit vise (rien sur le côté que le jeu ne voit pas)
+        if (cote != cote_seul(j)) return;
+        int32_t rx = 0, ry = 0;
+        if (!host_player_aim(j, &rx, &ry)) return;
+        const double vx = rx / 32767.0, vy = ry / 32767.0;
+        if (vx || vy) g_pose_stick[j] = true;
+        if (g_pose_stick[j]) e.attributes |= 1u << 1;   // posé : le jeu vise à la souris
+        const double k = VISEE_PLEIN * std::clamp(settings().stick_aim_speed, 10, 400) / 100.0 * std::min(dt, 0.05);
+        // courbe v·|v| : fin au centre, vite vers le bord ; stick vers le haut (+y) = souris vers le haut (dy < 0)
+        c.reste_x += vx * std::fabs(vx) * k, c.reste_y -= vy * std::fabs(vy) * k;
+        const double ix = std::trunc(c.reste_x), iy = std::trunc(c.reste_y);
+        c.reste_x -= ix, c.reste_y -= iy;
+        e.dx = (int32_t)ix, e.dy = (int32_t)iy;
+        return;
+    }
     if (cote != 1) return;    // le gauche reste levé et immobile
     const bool focus = gfx_window_focused();
     if (pose_souris()) e.attributes |= 1u << 1;   // posé : mode souris du jeu
     const double dx = (double)g_dx.exchange(0), dy = (double)g_dy.exchange(0);
     if (!g_captured.load() || !focus) return;
     const double k = settings().mouse_speed / 100.0;
-    g_reste_x += dx * k, g_reste_y += dy * k;
-    const double ix = std::trunc(g_reste_x), iy = std::trunc(g_reste_y);
-    g_reste_x -= ix, g_reste_y -= iy;
+    c.reste_x += dx * k, c.reste_y += dy * k;
+    const double ix = std::trunc(c.reste_x), iy = std::trunc(c.reste_y);
+    c.reste_x -= ix, c.reste_y -= iy;
     e.dx = (int32_t)std::clamp(ix, -1e9, 1e9);
     e.dy = (int32_t)std::clamp(iy, -1e9, 1e9);
 }
@@ -177,18 +212,26 @@ void hid_jcms_states(CPUState* ctx) {
         ctx->x[0] = 0;
         return;
     }
-    if (npad != 0 || cote > 1) {   // seul le joueur 1 a des Joy-Con 2 ; le jeu lit out[0] même sans état rendu
+    // capteurs : le joueur 1 en mode souris (souris du PC), et chaque joueur présenté en Joy-Con 2 seul (son stick
+    // droit) ; aucun ailleurs (le jeu lit out[0] même sans état rendu)
+    const int j = (int)npad;
+    if (j >= HOST_MAX_PLAYERS || cote > 1 || (!souris_du_pc(j) && (int)cote != cote_seul(j))) {
         memset(out, 0, sizeof *out);
         ctx->x[0] = 0;
         return;
     }
+    static std::atomic<uint32_t> vus{0};
+    if (!(vus.fetch_or(1u << (2 * j + cote)) & (1u << (2 * j + cote))))
+        HLOG("input", "the game reads the %s Joy-Con 2 mouse sensor of player %d (%s)", cote ? "right" : "left", j + 1,
+             souris_du_pc(j) ? "PC mouse" : "aimed with the controller's right stick");
     std::lock_guard<std::mutex> lk(g_jlk);
-    Capteur& c = g_capteurs[cote];
+    Capteur& c = g_capteurs[j][cote];
     // un état par image au plus (le jeu lit chaque poignée une ou deux fois par image) : les déplacements arrivent
     // une fois, dans un état plus récent que ceux déjà vus
     const auto t = std::chrono::steady_clock::now();
     if (c.n == 0 || t - c.dernier >= std::chrono::milliseconds(4)) {
-        produire((int)cote);
+        const double dt = c.n == 0 ? 0.0 : std::chrono::duration<double>(t - c.dernier).count();
+        produire(j, (int)cote, dt);
         c.dernier = t;
     }
     const int n = std::min(count, c.n);
@@ -213,19 +256,30 @@ struct SixAxisState {
 static_assert(sizeof(SixAxisState) == 0x60, "nn::hid::SixAxisSensorState");
 
 // nn::hid::GetSixAxisSensorState(SixAxisSensorState*, const SixAxisSensorHandle&) : au repos ; Joy-Con droit du joueur
-// 1 couché sur la tranche tant qu'il est « posé » (pose_souris), sinon à plat comme le gauche
+// 1 en mode souris couché sur la tranche tant qu'il est « posé » (pose_souris), sinon à plat comme le gauche ; Joy-Con
+// 2 seul d'un joueur (co-op) sur la tranche dès que son stick droit a servi (gauche : x > 0, droit : x < 0) ; les
+// autres joueurs n'ont pas de capteur (état nul, comme avant le remplacement de cette fonction).
 void hid_six_axis_state(CPUState* ctx) {
     SixAxisState* s = (SixAxisState*)ctx->x[0];
     const uint8_t* h = (const uint8_t*)ctx->x[1];
     if (!s) return;
-    static std::atomic<int64_t> n{0};
+    const int j = h ? h[1] : 0;
     *s = SixAxisState{};
+    const int seul = j < HOST_MAX_PLAYERS ? cote_seul(j) : -1;
+    if (!(j < HOST_MAX_PLAYERS && (souris_du_pc(j) || seul >= 0))) return;
+    static std::atomic<int64_t> n{0};
     s->delta_time = 16666667;
     s->sampling = ++n;
     s->dir[0] = s->dir[4] = s->dir[8] = 1.0f;
     s->attributes = 1u << 0;   // connecté
-    if (h && h[1] == 0 && h[2] == 1 && pose_souris()) s->acc[0] = -1.0f;   // droit, sur la tranche
-    else s->acc[2] = -1.0f;                                                // à plat
+    bool pose;
+    {
+        std::lock_guard<std::mutex> lk(g_jlk);
+        pose = g_pose_stick[j];
+    }
+    if (souris_du_pc(j) && h && h[2] == 1 && pose_souris()) s->acc[0] = -1.0f;   // droit, sur la tranche
+    else if (!souris_du_pc(j) && pose) s->acc[0] = seul == 0 ? 1.0f : -1.0f;     // Joy-Con seul, sur la tranche
+    else s->acc[2] = -1.0f;                                                     // à plat
     static std::atomic<bool> vu{false};
     if (!vu.exchange(true))
         HLOG("input", "the game reads the Joy-Con motion sensors (nn::hid::GetSixAxisSensorState, handle %02x %02x %02x)",
@@ -381,7 +435,7 @@ bool kbm_wndproc(void*, unsigned, uintptr_t, intptr_t, intptr_t*) { return false
 #endif
 
 void hle_kbm_init() {
-    if (!settings().mouse_keyboard) return;
+    // toujours : le mode souris (joueur 1), et la campagne en co-op (Joy-Con 2 seuls, visée au stick)
     int n = 0;
     n += override_export("_ZN2nn3hid14InitializeJcmsEPvm", hid_jcms_rien);
     n += override_export("_ZN2nn3hid12FinalizeJcmsEv", hid_jcms_rien);
@@ -389,11 +443,12 @@ void hle_kbm_init() {
     n += override_export("_ZN2nn3hid9StartJcmsERKNS0_10JcmsHandleE", hid_jcms_rien);
     n += override_export("_ZN2nn3hid8StopJcmsERKNS0_10JcmsHandleE", hid_jcms_rien);
     n += override_export("_ZN2nn3hid13GetJcmsStatesEPNS0_9JcmsStateEiRKNS0_10JcmsHandleE", hid_jcms_states);
-    HLOG("hle", "mouse mode (mouse_keyboard): %d of 6 nn::hid Jcms functions → PC mouse as the right Joy-Con 2 mouse", n);
+    HLOG("hle", "Joy-Con 2 mouse sensors: %d of 6 nn::hid Jcms functions replaced (%s; co-op campaign: the gunner aims "
+                "with the right stick)", n, settings().mouse_keyboard ? "mouse mode: PC mouse as player 1's right Joy-Con 2"
+                                                                     : "mouse mode off");
     const bool six = override_export(
         "_ZN2nn3hid21GetSixAxisSensorStateEPNS0_18SixAxisSensorStateERKNS0_19SixAxisSensorHandleE", hid_six_axis_state);
-    HLOG("hle", "mouse mode: Joy-Con motion sensors %s", six ? "emulated (right Joy-Con on its side while focused)"
-                                                             : "NOT emulated");
+    HLOG("hle", "Joy-Con motion sensors %s", six ? "emulated (a Joy-Con laid down as a mouse lies on its side)" : "NOT emulated");
 }
 
 }  // namespace hos

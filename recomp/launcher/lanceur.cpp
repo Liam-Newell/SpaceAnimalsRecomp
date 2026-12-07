@@ -690,6 +690,10 @@ void reglages_lire() {
         else if (k == "fsr4_library") g.reglages.fsr4_lib = wide(v);
         else if (k == "volumetric_fog") g.reglages.brouillard = !(v == "false" || v == "0" || v == "off" || v == "non");
         else if (k == "mouse_keyboard") lire_bool(v, &g.reglages.souris);
+        else if (k == "stick_aim_speed") {
+            long n;
+            if (lire_entier(v, &n) && n >= 10 && n <= 400) g.reglages.visee = (int)n;
+        }
         else if (k == "local_players") {
             long n;
             if (lire_entier(v, &n) && n >= 1 && n <= NB_JOUEURS) g.reglages.joueurs = (int)n;
@@ -750,6 +754,7 @@ void reglages_ecrire() {
         {"vibration", std::to_string(g.reglages.vibration)},
         {"mouse_keyboard", g.reglages.souris ? "true" : "false"},
         {"local_players", std::to_string(g.reglages.joueurs)},
+        {"stick_aim_speed", std::to_string(g.reglages.visee)},
     };
 #ifndef _WIN32
     cles.push_back({"volumetric_fog", g.reglages.brouillard ? "true" : "false"});   // page Graphismes (Linux)
@@ -1917,6 +1922,11 @@ void action(int z) {
         reglages_ecrire();
         return;
     case Z_JOUEURS_RENDRE: joueurs_liberer(-1); return;
+    case Z_VISEE_G:
+    case Z_VISEE_D:   // mêmes valeurs que le menu en jeu (menu.cpp, kVisees)
+        cycler(g.reglages.visee, {25, 50, 75, 100, 150, 200, 300, 400}, z == Z_VISEE_D ? 1 : -1);
+        reglages_ecrire();
+        return;
     case Z_SOURIS_G:
     case Z_SOURIS_D: g.reglages.souris = !g.reglages.souris; reglages_ecrire(); return;
     case Z_SOURIS_VIT_G:

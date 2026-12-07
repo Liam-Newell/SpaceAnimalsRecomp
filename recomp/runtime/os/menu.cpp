@@ -138,6 +138,13 @@ const Texte TEXTES[] = {
      "Co-op local : jusqu'à 4 joueurs, une manette chacun. 1 : toutes les manettes pilotent le joueur 1. Vaut tout de suite.",
      "Local co-op: up to 4 players, one controller each. 1: every controller drives player 1. Applies at once."},
     {"joueurs_1", "1 (toutes les manettes)", "1 (all controllers)"},
+    // visée de l'artilleur (stick_aim_speed) : même nom que l'onglet Joueurs du launcher
+    {"visee", "Visée de l'artilleur", "Gunner aim speed"},
+    {"visee_aide",
+     "Campagne en co-op : l'artilleur vise avec le stick droit de sa manette, à la place d'un Joy-Con 2 posé comme une "
+     "souris. Vaut tout de suite.",
+     "Co-op campaign: the gunner aims with their controller's right stick, in place of a Joy-Con 2 laid down as a "
+     "mouse. Applies at once."},
     {"joueurs", "Joueurs", "Players"},
     {"joueurs_aide",
      "La manette de chaque joueur : les échanger, ou en rendre une pour la donner à un autre joueur. Gardées pour la "
@@ -328,10 +335,12 @@ struct Choix {
     int brouillard = 1;    // brouillard volumétrique (volumetric_fog ; ligne montrée sous Linux, comme dans le launcher)
     int souris_vitesse = 100;   // mode souris : vitesse en % (mouse_speed)
     int joueurs = 3;            // joueurs en local, moins un (local_players : 1 à 4)
+    int visee = 3;              // kVisees (stick_aim_speed)
 };
 constexpr int kResolutions[] = {0, 720, 1080, 1440, 2160};
 constexpr int kCadences[] = {60, 90, 120, 144, 165};
 constexpr int kEchelles[] = {100, 85, 75, 67};
+constexpr int kVisees[] = {25, 50, 75, 100, 150, 200, 300, 400};   // vitesse de la visée au stick (launcher : les mêmes)
 Choix g_c, g_depart;
 std::vector<std::string> g_cartes;
 
@@ -370,6 +379,7 @@ Choix choix_de(const Settings& s) {
     c.brouillard = s.volumetric_fog;
     c.souris_vitesse = std::clamp(s.mouse_speed, 10, 1000);
     c.joueurs = std::clamp(s.local_players, 1, 4) - 1;
+    c.visee = plus_proche(kVisees, s.stick_aim_speed);
     return c;
 }
 void vers(const Choix& c, Settings& s) {
@@ -391,6 +401,7 @@ void vers(const Choix& c, Settings& s) {
     s.volumetric_fog = c.brouillard != 0;
     s.mouse_speed = c.souris_vitesse;
     s.local_players = c.joueurs + 1;
+    s.stick_aim_speed = kVisees[c.visee];
 }
 
 // ---- textes des valeurs ----
@@ -425,6 +436,7 @@ std::string tx_langue(int v) {
 }
 std::string tx_oui_non(int v) { return T(v ? "oui" : "non"); }
 std::string tx_taille(int v) { return T(v == 0 ? "taille_1" : v == 2 ? "taille_3" : "taille_2"); }
+std::string tx_visee(int v) { return pourcent(kVisees[v]); }
 std::string tx_joueurs(int v) { return v ? std::to_string(v + 1) : T("joueurs_1"); }
 
 // ---- réglages qui valent tout de suite ----
@@ -437,6 +449,7 @@ void ap_taille(int v) { settings_vivants().menu_size = v + 1; }
 void ap_cadence(int v) { settings_vivants().frame_pacing = v != 0; }   // lu à chaque image (nvn_gpu.cpp)
 void ap_souris(int v) { settings_vivants().mouse_speed = v; }           // lu à chaque état de la souris (hle_kbm.cpp)
 void ap_joueurs(int v) { settings_vivants().local_players = v + 1; }    // lu à chaque lecture des manettes (input.cpp)
+void ap_visee(int v) { settings_vivants().stick_aim_speed = kVisees[v]; }   // lu à chaque état du capteur (hle_kbm.cpp)
 
 // ---------------------------------------------------------------- lignes
 enum Vue { V_GRAPHISMES, V_CONTROLES, V_JEU, V_NB_ONGLETS, V_MANETTE = V_NB_ONGLETS, V_CLAVIER, V_JOUEURS, V_NB };
@@ -482,6 +495,7 @@ void lignes_init() {
     curseur(V_GRAPHISMES, "nettete", &Choix::nettete, 10, tx_nettete, "fsr_sharpness", ap_nettete);
     choix(V_GRAPHISMES, "carte", &Choix::carte, (int)g_cartes.size(), tx_carte, true, "gpu");
     choix(V_CONTROLES, "joueurs_nb", &Choix::joueurs, 3, tx_joueurs, false, "local_players", ap_joueurs);
+    choix(V_CONTROLES, "visee", &Choix::visee, 7, tx_visee, false, "stick_aim_speed", ap_visee);
     Ligne joueurs{V_CONTROLES, G_PAGE, "joueurs"};
     joueurs.ouvre = V_JOUEURS;
     g_lignes.push_back(joueurs);

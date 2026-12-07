@@ -38,6 +38,11 @@ HostPad host_poll_input();   // joueur 1 : clavier et première manette jointe (
 // host_poll_input ; faux tant qu'aucune manette ne tient ce joueur.
 constexpr int HOST_MAX_PLAYERS = 4;
 bool host_player_input(int player, HostPad* out);
+// Stick droit d'un joueur (0 à 3) au dernier host_poll_input, ±32767, haut = +y ; faux sans manette (joueurs 2 à 4).
+// Campagne en co-op : l'artilleur vise avec, à la place du capteur souris de son Joy-Con 2 (hle_kbm.cpp).
+bool host_player_aim(int player, int32_t* rx, int32_t* ry);
+// Style de Npad présenté au jeu pour un joueur (0 à 3 ; svc_hid.cpp) : bits nn::hid::NpadStyleSet (0 : déconnecté)
+uint32_t hid_npad_style(int player);
 // Joueurs connectés pour l'applet « manettes » (nn::hid::ShowControllerSupport) : le joueur 1 (le clavier le pilote
 // sans manette), puis les joueurs 2 à 4 tenus à la suite.
 int host_players_connected();

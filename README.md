@@ -253,6 +253,11 @@ as soon as it changes, in the launcher or in the game. A controller that is unpl
 back, with no press, when plugged in again. Releasing a player forgets its controller. Each player has their own
 buttons: `pad_a`… for player 1, `p2_pad_a`… to `p4_pad_a`… for players 2 to 4 (the default layout until changed).
 
+**Co-op campaign** (Campaign › Co-op: Local) is not split screen: one player pilots, the other is the gunner. On the
+console each holds one Joy-Con 2 and the gunner aims with it like a mouse; here any controller works. The pilot steers
+with the left stick; the gunner aims with the **right stick** and fires with RB / RT (R / ZR). Aim speed: F1 ›
+Controls › **Gunner aim speed**, or Launcher › Controls › Players (`stick_aim_speed`, 10 to 400 %).
+
 | Switch | Keyboard | Xbox controller |
 |---|---|---|
 | A | C or Enter | B |
