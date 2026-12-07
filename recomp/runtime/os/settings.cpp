@@ -565,8 +565,13 @@ void load_file(const std::string& path, bool create) {
         std::string s = line;
         if (n++ == 0 && s.size() >= 3 && (uint8_t)s[0] == 0xEF && (uint8_t)s[1] == 0xBB && (uint8_t)s[2] == 0xBF)
             s = s.substr(3);   // BOM UTF-8
+        // commentaire en fin de ligne, sauf pour les manettes des joueurs (player1_controller…) : leur identité contient
+        // un « # » (« XInput#1 », « nom#rang ») et se lit entière
+        const size_t egal = s.find('=');
+        const std::string cle = egal == std::string::npos ? std::string() : lower(trim(s.substr(0, egal)));
+        const bool entiere = cle.size() == 18 && cle.rfind("player", 0) == 0 && cle.compare(7, std::string::npos, "_controller") == 0;
         size_t c = s.find_first_of(";#");
-        if (c != std::string::npos) s = s.substr(0, c);
+        if (c != std::string::npos && !(entiere && c > egal)) s = s.substr(0, c);
         s = trim(s);
         if (s.empty() || s[0] == '[') continue;   // sections : simple rangement, ignorées
         size_t eq = s.find('=');

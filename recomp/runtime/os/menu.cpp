@@ -263,7 +263,7 @@ const Texte TEXTES[] = {
     {"e_2", "Bouton de droite", "Right button"},
     {"e_3", "Bouton de gauche", "Left button"},
     {"e_4", "Bouton du haut", "Top button"},
-    {"e_5", "Back / Share / −", "Back / Share / −"},
+    {"e_5", "Back / Share / -", "Back / Share / -"},   // (« - » : la police du menu n'a pas le signe moins U+2212)
     {"e_6", "Bouton central", "Centre button"},
     {"e_7", "Start / Options / +", "Start / Options / +"},
     {"e_8", "Clic du stick gauche", "Left stick click"},
@@ -660,7 +660,7 @@ void remettre(int vue) {
     else memcpy(s.keys, d.keys, sizeof d.keys), g_cles.insert("key_");
 }
 std::string nom_bouton(int action) {
-    static const char* const lettres[] = {"A", "B", "X", "Y", "L", "R", "ZL", "ZR", "+", "−"};
+    static const char* const lettres[] = {"A", "B", "X", "Y", "L", "R", "ZL", "ZR", "+", "-"};
     if (action < 10) return lettres[action];
     return T(("b_" + std::to_string(action)).c_str());
 }
