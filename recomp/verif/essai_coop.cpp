@@ -504,11 +504,13 @@ int main() {
             lire();
             verifier(coop_artilleur(1), "échange des rôles : le joueur 2 reprend la souris de la même façon");
         }
-        g_styles_acceptes = STYLE_FULLKEY | STYLE_JOYDUAL;   // retour aux menus (0x407…)
-        push_npad(mm, 11, vide, 0);
-        push_npad(mm, 11, vide, 1);
-        verifier(ld<uint32_t>(npad(mm, 0)) == STYLE_FULLKEY && ld<uint32_t>(npad(mm, 1)) == STYLE_FULLKEY,
-                 "hors de la campagne en co-op : les joueurs 1 et 2 redeviennent des manettes Pro");
+        // sortie de la campagne en co-op : le jeu accepte de nouveau la manette Pro (0x41d) et relit aussitôt les
+        // manettes (applet) ; les styles doivent avoir changé sans attendre le tour suivant des entrées
+        g_styles_acceptes = 0x41d;
+        appliquer_styles();
+        verifier(ld<uint32_t>(npad(mm, 0)) == STYLE_FULLKEY && ld<uint32_t>(npad(mm, 1)) == STYLE_FULLKEY &&
+                     ld<uint32_t>(npad(mm, 1) + 0x4188) == DEVICE_FULLKEY,
+                 "hors de la campagne en co-op : les joueurs 1 et 2 redeviennent des manettes Pro, tout de suite");
     }
 
     // local_players = 1 : toutes les manettes au joueur 1, comme avant

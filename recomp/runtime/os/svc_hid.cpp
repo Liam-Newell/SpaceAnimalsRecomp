@@ -257,17 +257,39 @@ HostPad joycon_debout(const HostPad& p, uint32_t style, bool artilleur) {
 // état d'un joueur dans le LIFO FullKey, et dans le LIFO JoyDual pour une paire de Joy-Con ; style présenté tenu à
 // jour (il suit les styles acceptés par le jeu : style_npad pour le joueur 1 en mode souris, style_autres pour les
 // joueurs 2 à 4)
+// Style présenté pour ce joueur, d'après les styles que le jeu accepte à cet instant : écrit (avec son type de
+// périphérique) s'il a changé, et l'événement des styles signalé. Rend le style.
+uint32_t restyler(uint8_t* m, int joueur) {
+    uint8_t* n = npad(m, joueur);
+    const uint32_t s = joueur ? style_autres(joueur) : (joycon2() || style_seul(0)) ? style_npad() : STYLE_FULLKEY;
+    if (ld<uint32_t>(n) != s) {
+        st<uint32_t>(n, s);
+        st<uint32_t>(n + 0x4188, device_de(s));
+        HLOG("hid", "player %d now shown as %s (styles accepted by the game: 0x%x)", joueur + 1, nom_style(s),
+             g_styles_acceptes.load());
+        kernel_signal(evenement_styles().obj.get(), true);
+    }
+    return s;
+}
+
+// Styles de tous les joueurs connectés mis à jour tout de suite : quand le jeu change les styles qu'il accepte, et avant
+// de répondre à l'applet « manettes ». Le jeu relit les manettes dans le même instant (le 2026-12-07, en quittant la
+// campagne en co-op : 0x41d, l'applet aussitôt, et les joueurs encore en Joy-Con seuls, 9 ms avant le tour suivant de
+// input_thread : le jeu les gardait en Joy-Con, invites des boutons comprises).
+void appliquer_styles() {
+    uint8_t* m = kernel_shmem_ptr(hid_shmem().get());
+    if (!m) return;
+    restyler(m, 0);
+    for (int j = 1; j < HOST_MAX_PLAYERS; j++) {
+        HostPad pj;
+        if (host_player_input(j, &pj)) restyler(m, j);
+    }
+}
+
 void push_npad(uint8_t* m, uint64_t sample, const HostPad& p, int joueur = 0) {
     uint8_t* n = npad(m, joueur);
-    if (joueur || joycon2() || style_seul(0)) {
-        const uint32_t s = joueur ? style_autres(joueur) : style_npad();
-        if (ld<uint32_t>(n) != s) {
-            st<uint32_t>(n, s);
-            st<uint32_t>(n + 0x4188, device_de(s));
-            HLOG("hid", "player %d now shown as %s (styles accepted by the game: 0x%x)", joueur + 1, nom_style(s),
-                 g_styles_acceptes.load());
-            kernel_signal(evenement_styles().obj.get(), true);
-        }
+    const uint32_t s = restyler(m, joueur);
+    if (s != STYLE_FULLKEY) {
         if (s == STYLE_JOYDUAL || s == STYLE_JOYDUAL2) lifo_push(n + LIFO_JOYDUAL, sample, p, ATTR_JOYDUAL);
         // Joy-Con seul : l'état tel que le Joy-Con le donne (joycon_debout), dans son LIFO (les deux, au cas où le jeu
         // lirait l'autre ; chacun avec ses attributs) et dans le LIFO FullKey ci-dessous
@@ -278,11 +300,6 @@ void push_npad(uint8_t* m, uint64_t sample, const HostPad& p, int joueur = 0) {
             lifo_push(n + LIFO_FULLKEY, sample, q, ATTR_CONNECTE);
             return;
         }
-    } else if (ld<uint32_t>(n) != STYLE_FULLKEY) {   // (sortie d'un mode à Joy-Con seuls : manette Pro de nouveau)
-        st<uint32_t>(n, STYLE_FULLKEY);
-        st<uint32_t>(n + 0x4188, DEVICE_FULLKEY);
-        HLOG("hid", "player 1 now shown as a Pro controller (styles accepted by the game: 0x%x)", g_styles_acceptes.load());
-        kernel_signal(evenement_styles().obj.get(), true);
     }
     lifo_push(n + LIFO_FULLKEY, sample, p, ATTR_CONNECTE);
 }
@@ -416,8 +433,10 @@ std::shared_ptr<Service> make_hid(const char* n) {
         if (r.cmd == 100 && r.in_size >= 4) {   // SetSupportedNpadStyleSet(styles, aruid) : suivi pour la paire de Joy-Con 2
             const uint32_t s = r.arg<uint32_t>(0);
             static std::atomic<int> nlog{0};
-            if (g_styles_acceptes.exchange(s) != s && nlog++ < 40)   // (co-op : le style des joueurs 2 à 4 en dépend)
-                HLOG("hid", "SetSupportedNpadStyleSet: styles 0x%x accepted by the game", s);
+            if (g_styles_acceptes.exchange(s) != s) {   // (co-op : le style des joueurs en dépend)
+                if (nlog++ < 40) HLOG("hid", "SetSupportedNpadStyleSet: styles 0x%x accepted by the game", s);
+                appliquer_styles();   // tout de suite : le jeu relit souvent les manettes dans la foulée
+            }
         }
         if (r.cmd == 101 && (joycon2() || (g_styles_acceptes.load() & STYLES_SEUL))) {   // GetSupportedNpadStyleSet(aruid)
             // Le jeu en déduit, à la création de sa fenêtre, pour quels styles demander les capteurs de mouvement
@@ -470,6 +489,7 @@ void show_controller_support(CPUState* ctx) {
     uint8_t* info = (uint8_t*)ctx->x[0];
     const int8_t* arg = (const int8_t*)ctx->x[1];
     const int min = arg ? arg[0] : 0, max = arg ? arg[1] : 0;
+    appliquer_styles();   // (styles changés juste avant : le jeu relit les manettes à la sortie de l'applet)
     int n = host_players_connected();
     if (max > 0) n = std::min(n, max);
     HLOG("hid", "controller applet (nn::hid::ShowControllerSupport), %d to %d players: %d%s", min, max, n,
