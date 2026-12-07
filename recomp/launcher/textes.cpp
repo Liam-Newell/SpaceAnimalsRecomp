@@ -245,6 +245,8 @@ const Texte TEXTES[] = {
     {"jou_nb", L"Joueurs en local", L"Local players"},
     {"jou_nb_aide", L"co-op local, une manette par joueur", L"local co-op, one controller per player"},
     {"jou_un", L"1 (toutes les manettes)", L"1 (all controllers)"},
+    {"jou_visee", L"Visée de l'artilleur", L"Gunner aim speed"},
+    {"jou_visee_aide", L"campagne en co-op : stick droit", L"co-op campaign: right stick"},
     {"jou_joueur", L"JOUEUR %d", L"PLAYER %d"},
     {"jou_clavier", L"Clavier (aucune manette)", L"Keyboard (no controller)"},
     {"jou_libre", L"Appuyez sur un bouton pour rejoindre", L"Press a button to join"},

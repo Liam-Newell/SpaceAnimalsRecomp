@@ -275,6 +275,15 @@ menu_size = medium
 )";
 
 // Apparu après la 1.2.0 (co-op local)
+// Apparu après la 1.2.0 (campagne en co-op : visée de l'artilleur au stick, hle_kbm.cpp)
+const char* const kCleVisee = R"(
+; Campagne en co-op : l'artilleur vise avec le stick droit de sa manette (sur la console, un Joy-Con 2 posé comme une
+; souris). stick_aim_speed : vitesse de cette visée, en % (10 à 400).
+; Co-op campaign: the gunner aims with their controller's right stick (on the console, a Joy-Con 2 laid down as a
+; mouse). stick_aim_speed: speed of that aim, in % (10 to 400).
+stick_aim_speed = 100
+)";
+
 const char* const kCleJoueurs = R"(
 ; Co-op local : joueurs au plus, 1 à 4. Chaque manette rejoint à son premier appui comme le joueur suivant ; le clavier
 ; pilote le joueur 1. 1 : toutes les manettes pilotent le joueur 1.
@@ -432,6 +441,10 @@ void apply(const std::string& key, const std::string& val, const char* src) {
         if (parse_int(v, &n) && n >= 0 && n <= 100) g_settings.vibration = (int)n;
         else if (parse_bool(v, &b)) g_settings.vibration = b ? 100 : 0;
         else HLOG("cfg", "%s: vibration = '%s' invalid (0 to 100): ignored", src, v.c_str());
+    } else if (k == "stick_aim_speed") {
+        long n;
+        if (parse_int(v, &n) && n >= 10 && n <= 400) g_settings.stick_aim_speed = (int)n;
+        else HLOG("cfg", "%s: stick_aim_speed = '%s' invalid (10 to 400): ignored", src, v.c_str());
     } else if (k == "local_players") {
         long n;
         if (parse_int(v, &n) && n >= 1 && n <= 4) g_settings.local_players = (int)n;
@@ -670,6 +683,7 @@ void load_file(const std::string& path, bool create) {
         if (!vues.count("hdr")) ajout += kCleHdr;
         if (!vues.count("audio_channels")) ajout += kCleAudio;
         if (!vues.count("aspect_ratio")) ajout += kCleFormat;
+        if (!vues.count("stick_aim_speed")) ajout += kCleVisee;
         if (!ajout.empty()) {
             if (FILE* w = fopen(path.c_str(), "ab")) {
                 fputs(ajout.c_str(), w);

@@ -149,6 +149,13 @@ const Texte TEXTES[] = {
      "Co-op local : jusqu'à 4 joueurs, une manette chacun. 1 : toutes les manettes pilotent le joueur 1. Vaut tout de suite.",
      "Local co-op: up to 4 players, one controller each. 1: every controller drives player 1. Applies at once."},
     {"joueurs_1", "1 (toutes les manettes)", "1 (all controllers)"},
+    // visée de l'artilleur (stick_aim_speed) : même nom que l'onglet Joueurs du launcher
+    {"visee", "Visée de l'artilleur", "Gunner aim speed"},
+    {"visee_aide",
+     "Campagne en co-op : l'artilleur vise avec le stick droit de sa manette, à la place d'un Joy-Con 2 posé comme une "
+     "souris. Vaut tout de suite.",
+     "Co-op campaign: the gunner aims with their controller's right stick, in place of a Joy-Con 2 laid down as a "
+     "mouse. Applies at once."},
     {"joueurs", "Joueurs", "Players"},
     {"joueurs_aide",
      "La manette de chaque joueur : les échanger, ou en rendre une pour la donner à un autre joueur. Gardées pour la "
@@ -349,6 +356,7 @@ struct Choix {
     int hdr = 0;                // sortie HDR10 (hdr)
     int hdr_pic = 3;            // kPics (hdr_peak)
     int hdr_blanc = 3;          // kBlancs (hdr_paper_white)
+    int visee = 3;              // kVisees (stick_aim_speed)
 };
 constexpr int kResolutions[] = {0, 720, 1080, 1440, 2160};
 constexpr int kCadences[] = {60, 90, 120, 144, 165};
@@ -356,6 +364,7 @@ constexpr int kEchelles[] = {100, 85, 75, 67};
 // valeurs du HDR proposées, comme le launcher (lanceur.cpp, Z_HDR_PIC_G…)
 constexpr int kPics[] = {400, 600, 800, 1000, 1200, 1500, 2000, 4000, 10000};
 constexpr int kBlancs[] = {80, 100, 150, 203, 250, 300, 400, 500};
+constexpr int kVisees[] = {25, 50, 75, 100, 150, 200, 300, 400};   // vitesse de la visée au stick (launcher : les mêmes)
 Choix g_c, g_depart;
 std::vector<std::string> g_cartes;
 
@@ -398,6 +407,7 @@ Choix choix_de(const Settings& s) {
     c.hdr = s.hdr;
     c.hdr_pic = plus_proche(kPics, s.hdr_peak);
     c.hdr_blanc = plus_proche(kBlancs, s.hdr_paper_white);
+    c.visee = plus_proche(kVisees, s.stick_aim_speed);
     return c;
 }
 void vers(const Choix& c, Settings& s) {
@@ -423,6 +433,7 @@ void vers(const Choix& c, Settings& s) {
     s.hdr = c.hdr != 0;
     s.hdr_peak = kPics[c.hdr_pic];
     s.hdr_paper_white = kBlancs[c.hdr_blanc];
+    s.stick_aim_speed = kVisees[c.visee];
 }
 
 // ---- textes des valeurs ----
@@ -461,6 +472,7 @@ std::string tx_son(int v) { return v == 1 ? T("son_stereo") : v == 2 ? "5.1" : T
 std::string tx_nits(int v) { return std::to_string(v) + " nits"; }
 std::string tx_pic(int v) { return tx_nits(kPics[v]); }
 std::string tx_blanc(int v) { return tx_nits(kBlancs[v]); }
+std::string tx_visee(int v) { return pourcent(kVisees[v]); }
 std::string tx_joueurs(int v) { return v ? std::to_string(v + 1) : T("joueurs_1"); }
 
 // ---- réglages qui valent tout de suite ----
@@ -473,6 +485,7 @@ void ap_taille(int v) { settings_vivants().menu_size = v + 1; }
 void ap_cadence(int v) { settings_vivants().frame_pacing = v != 0; }   // lu à chaque image (nvn_gpu.cpp)
 void ap_souris(int v) { settings_vivants().mouse_speed = v; }           // lu à chaque état de la souris (hle_kbm.cpp)
 void ap_joueurs(int v) { settings_vivants().local_players = v + 1; }    // lu à chaque lecture des manettes (input.cpp)
+void ap_visee(int v) { settings_vivants().stick_aim_speed = kVisees[v]; }   // lu à chaque état du capteur (hle_kbm.cpp)
 
 // ---------------------------------------------------------------- lignes
 enum Vue { V_GRAPHISMES, V_CONTROLES, V_JEU, V_NB_ONGLETS, V_MANETTE = V_NB_ONGLETS, V_CLAVIER, V_JOUEURS, V_NB };
@@ -521,6 +534,7 @@ void lignes_init() {
     choix(V_GRAPHISMES, "hdr_pic", &Choix::hdr_pic, 8, tx_pic, true, "hdr_peak");
     choix(V_GRAPHISMES, "hdr_blanc", &Choix::hdr_blanc, 7, tx_blanc, true, "hdr_paper_white");
     choix(V_CONTROLES, "joueurs_nb", &Choix::joueurs, 3, tx_joueurs, false, "local_players", ap_joueurs);
+    choix(V_CONTROLES, "visee", &Choix::visee, 7, tx_visee, false, "stick_aim_speed", ap_visee);
     Ligne joueurs{V_CONTROLES, G_PAGE, "joueurs"};
     joueurs.ouvre = V_JOUEURS;
     g_lignes.push_back(joueurs);

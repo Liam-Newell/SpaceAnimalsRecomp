@@ -981,6 +981,20 @@ void memoire_ecrire() {
 
 }  // namespace
 
+// stick droit du joueur 1 au dernier host_poll_input (clavier et manettes compris), pour sa visée au stick
+std::atomic<int32_t> g_p1_rx{0}, g_p1_ry{0};
+
+bool host_player_aim(int player, int32_t* rx, int32_t* ry) {
+    if (player == 0) {
+        *rx = g_p1_rx.load(std::memory_order_relaxed), *ry = g_p1_ry.load(std::memory_order_relaxed);
+        return true;
+    }
+    HostPad p;
+    if (!host_player_input(player, &p)) return false;
+    *rx = p.rx, *ry = p.ry;
+    return true;
+}
+
 bool host_player_input(int player, HostPad* out) {
     if (player < 1 || player >= HOST_MAX_PLAYERS) return false;
     std::lock_guard<std::mutex> lk(g_places_lk);
@@ -1124,6 +1138,7 @@ HostPad host_poll_input() {
     if (!p.lx && !p.ly) p.lx = axis(dir(BTN_LS_LEFT, 0), dir(BTN_LS_LEFT, 2)), p.ly = axis(dir(BTN_LS_LEFT, 3), dir(BTN_LS_LEFT, 1));
     if (!p.rx && !p.ry) p.rx = axis(dir(BTN_RS_LEFT, 0), dir(BTN_RS_LEFT, 2)), p.ry = axis(dir(BTN_RS_LEFT, 3), dir(BTN_RS_LEFT, 1));
     p.buttons |= stick_dirs(p.lx, p.ly, BTN_LS_LEFT) | stick_dirs(p.rx, p.ry, BTN_RS_LEFT);
+    g_p1_rx.store(p.rx, std::memory_order_relaxed), g_p1_ry.store(p.ry, std::memory_order_relaxed);
     return p;
 }
 

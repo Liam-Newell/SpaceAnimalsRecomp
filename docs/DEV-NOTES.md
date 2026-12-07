@@ -4417,3 +4417,50 @@ AUTOCONVERTPCM converting if needed. Checked by recording the mix (`RECOMP_AUDIO
 count) with 5.1 forced on a stereo device: the title music has distinct back channels (RMS 0.0068 against 0.012 in
 front), centre and LFE silent there. Stereo by auto on a 2-channel device: unchanged. Not heard on real 5.1 speakers
 yet. Launcher › Settings › Audio output and F1 › Game › Audio output, at the next launch.
+
+**Co-op campaign: pilot and gunner (2026-12-07).** The campaign's local co-op ("Co-op: Local") is not split screen:
+one player pilots, the other is the gunner, and on the console each holds a single Joy-Con 2, the gunner aiming with
+its mouse sensor (the game's own explanation page). The game then accepts only single Joy-Con 2 controllers
+(`SetSupportedNpadStyleSet 0x6000`, styles 13 and 14), and `ShowControllerSupport` asks for 2 players (request
+`02 02 00 01`). Player 2 was shown as a Pro controller, refused without a word: the game counted 1 player and opened
+the controller screen again every 3 s.
+- `svc_hid.cpp`: when only single Joy-Con 2 are accepted (no Pro controller, no pair), players 1 and 3 are shown as
+  a left Joy-Con 2, 2 and 4 as a right one (`style_seul`), their state written to the JoyLeft and JoyRight LIFOs
+  (+0xa18 and +0xd68, after JoyDual) with the left or right device type and "connected" attribute. Back in the menus
+  (Pro controller accepted again), they become Pro controllers again. `GetSupportedNpadStyleSet` answers in this mode
+  too, so the game requests the motion sensors.
+- `hle_kbm.cpp`: the Jcms and six-axis functions are now always replaced. Player 1 in mouse mode keeps the PC mouse.
+  A player shown as a single Joy-Con 2 gets a mouse sensor on that Joy-Con, fed by their controller's right stick
+  (`host_player_aim`, curve v·|v|, 1500 counts per second at full tilt times `stick_aim_speed` %); it is laid down,
+  and the motion sensor says it lies on its side, from the first time that stick moves: that is what puts the game
+  into mouse aiming. The steering stick of a Joy-Con held sideways is the left one: no conflict. Everyone else: no
+  sensor, an empty state, as before.
+- Setting `stick_aim_speed` (10 to 400 %, default 100): F1 › Controls › Gunner aim speed (applies at once) and
+  Launcher › Controls › Players.
+- Checked in game: "2 to 2 players: 2" once, players shown as a left and a right Joy-Con 2, the game reads player 2's
+  right Joy-Con mouse sensor and the motion sensors, galaxy map reached with Joy-Con button prompts. Test: 7 more
+  scenarios in `essai_coop` (43).
+
+**Co-op campaign: layout, roles, switching back (2026-12-07, after testing with the user).**
+- *Sideways Joy-Con.* The console's hid service writes a single Joy-Con's state upright; the game's SDK turns it a
+  quarter turn for the sideways hold (`SetNpadJoyHoldType` 1). Writing normal buttons, they were turned again: D-pad
+  down did A, up did Y, and both sticks steered. `svc_hid.cpp` (`joycon_debout`) now writes the state as the Joy-Con
+  gives it: left Joy-Con, down/left/right/up arrows for the right/bottom/top/left positions and the stick turned
+  back (Joy-Con (x, y) = (game y, −game x)); right Joy-Con, X/A/Y/B and (−y, x). Only that Joy-Con's stick is sent.
+- *Layout.* Each button does what it does on a Pro controller (the game's Controls page), by role (its "Co-op:
+  Controls" page): pilot — L and ZL tilt left / barrel roll (SL), R and ZR right (SR), X boost (▲), B brake (▼), Y and
+  D-pad up somersault (◀), A and D-pad down U-turn (▶, A confirms in menus), − and L3 change view, + pause; gunner —
+  A, B, R and ZR shoot (R of a right Joy-Con, L of a left one), Y, L and ZL bomb (a face button), D-pad and stick
+  clicks answer a message, aim on the right stick.
+- *Roles.* The game makes gunner the player whose Joy-Con is laid down as a mouse and swaps roles when the gunner lifts
+  theirs and the pilot lays theirs down ("Co-op: Swapping Roles"). One Joy-Con is laid down here: player 2's at first
+  (`coop_artilleur`); a player shown as a single Joy-Con 2 who holds their right stick past half-way for 0.3 s takes it
+  (`coop_roles`, called by `input_thread` every frame in this mode). Only the gunner's sensor moves and lies on its side.
+- *Switching back.* Leaving co-op, the game accepts Pro controllers again and reads the controllers in the same
+  instant (0x41d then the applet, 2026-12-07: still single Joy-Con 9 ms before the next input frame, kept as Joy-Con,
+  button prompts included). `appliquer_styles` now sets the players' styles as soon as `SetSupportedNpadStyleSet`
+  changes, and before answering the applet. Checked: Single Player after co-op → 0x407, both players Pro controllers in
+  the same millisecond, Pro button prompts. Backing out to the main menu without choosing a mode, the game sends
+  nothing and keeps accepting only 0x6000: it stays in its co-op controller mode, as a console with two Joy-Con would
+  (showing a Pro controller there would be refused).
+- Test: `essai_coop` 47 scenarios (pilot mapping, gunner B shoots, role swap both ways, immediate switch back).

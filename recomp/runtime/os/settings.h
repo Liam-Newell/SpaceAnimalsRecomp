@@ -59,6 +59,9 @@ struct Settings {
     // Co-op local (input.cpp, svc_hid.cpp) : joueurs au plus, 1 à 4 ; chaque manette rejoint à son premier appui comme
     // le plus petit joueur libre. 1 : toutes les manettes pilotent le joueur 1 (comme avant).
     int local_players = 4;
+    // Campagne en co-op : l'artilleur vise avec le stick droit de sa manette à la place du capteur souris d'un Joy-Con 2
+    // (hle_kbm.cpp) ; vitesse de cette visée, en % (10 à 400)
+    int stick_aim_speed = 100;
     // Touches du clavier, une par action de la manette (recomp.ini, clés key_a, key_ls_up… écrites par la page
     // Contrôles du launcher) : scancodes, c'est-à-dire la position physique de la touche (0xE0xx : touche étendue, les
     // flèches par exemple) ; 0 = aucune touche. Valeurs par défaut : celles du jeu depuis la 1.0.0, par position

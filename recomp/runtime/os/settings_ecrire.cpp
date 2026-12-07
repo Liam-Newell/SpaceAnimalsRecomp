@@ -53,6 +53,7 @@ std::vector<std::pair<std::string, std::string>> settings_lignes(const Settings&
         {"hdr", s.hdr ? "true" : "false"},
         {"hdr_peak", std::to_string(s.hdr_peak)},
         {"hdr_paper_white", std::to_string(s.hdr_paper_white)},
+        {"stick_aim_speed", std::to_string(s.stick_aim_speed)},
         {"menu_size", s.menu_size == 1 ? "small" : s.menu_size == 3 ? "large" : "medium"},
     };
     for (int i = 0; i < Settings::K_NB; i++) {

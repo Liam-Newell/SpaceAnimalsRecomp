@@ -8,7 +8,8 @@
 // manette débranchée ; local_players = 1 (toutes les manettes au joueur 1) ; Npad No2 dans la mémoire partagée de hid
 // (style, LIFO FullKey, numéros d'échantillon consécutifs, déconnexion) ; applet « manettes » (ShowControllerSupport) ;
 // manettes des joueurs écrites dans recomp.ini (partagé avec le launcher), gardées débranchées puis reprises sans
-// appui ; boutons propres à chaque joueur (p2_pad_…).
+// appui ; boutons propres à chaque joueur (p2_pad_…) ; campagne en co-op : Joy-Con 2 seuls quand le jeu n'accepte qu'eux,
+// visée de l'artilleur au stick droit par le capteur souris de son Joy-Con, couché sur la tranche.
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -22,6 +23,10 @@
 #include "os/input.cpp"
 #include "os/settings_ecrire.cpp"
 #include "os/svc_hid.cpp"
+// capteurs souris et de mouvement des Joy-Con 2 (visée de l'artilleur) ; ses boutons de souris : le bouchon plus bas
+#define kbm_mouse_buttons kbm_mouse_buttons_hle
+#include "os/hle_kbm.cpp"
+#undef kbm_mouse_buttons
 
 // ---------------------------------------------------------------- bouchons de l'hôte
 #ifndef _WIN32
@@ -100,6 +105,7 @@ using namespace hos;
 struct Fausse {
     sdl::JoystickID id;
     bool branchee = true, boutons[32] = {};
+    int16_t axes[6] = {};
     uint16_t vib_bas = 0, vib_haut = 0;
     int voyant = -1;
 };
@@ -126,7 +132,7 @@ void installer_sdl() {
     sdl::CloseGamepad = [](sdl::Gamepad*) {};
     sdl::GamepadConnected = [](sdl::Gamepad* g) { return fausse(g)->branchee; };
     sdl::GetGamepadButton = [](sdl::Gamepad* g, int b) { return b >= 0 && b < 32 && fausse(g)->boutons[b]; };
-    sdl::GetGamepadAxis = [](sdl::Gamepad*, int) -> int16_t { return 0; };
+    sdl::GetGamepadAxis = [](sdl::Gamepad* g, int a) -> int16_t { return a >= 0 && a < 6 ? fausse(g)->axes[a] : 0; };
     sdl::RumbleGamepad = [](sdl::Gamepad* g, uint16_t b, uint16_t h, uint32_t) {
         fausse(g)->vib_bas = b, fausse(g)->vib_haut = h;
         return true;
@@ -403,6 +409,109 @@ int main() {
     lire();
     g_reglages.pad_joueurs[0][Settings::K_A] = Settings::P_EST;
     g_reglages.pad_joueurs[0][Settings::K_B] = Settings::P_SUD;
+
+    // ---- campagne en co-op : le jeu n'accepte qu'un Joy-Con 2 seul par joueur (SetSupportedNpadStyleSet 0x6000)
+    {
+        uint8_t* mm = kernel_shmem_ptr(hid_shmem().get());
+        g_styles_acceptes = STYLE_JOYLEFT2 | STYLE_JOYRIGHT2;
+        HostPad vide;
+        push_npad(mm, 10, vide, 0);
+        push_npad(mm, 10, vide, 1);
+        verifier(ld<uint32_t>(npad(mm, 0)) == STYLE_JOYLEFT2 && ld<uint32_t>(npad(mm, 1)) == STYLE_JOYRIGHT2 &&
+                     ld<uint32_t>(npad(mm, 0) + 0x4188) == DEVICE_JOYLEFT &&
+                     ld<uint32_t>(npad(mm, 1) + 0x4188) == DEVICE_JOYRIGHT &&
+                     ld<uint64_t>(npad(mm, 1) + LIFO_JOYRIGHT + 0x18) >= 1,
+                 "campagne en co-op (0x6000) : joueur 1 en Joy-Con 2 gauche, joueur 2 en Joy-Con 2 droit, LIFO JoyRight");
+        {   // pilote : A et stick gauche à droite sur sa manette → flèche bas et stick du Joy-Con gauche vers le bas
+            // (le SDK du jeu le tourne d'un quart de tour : A et droite), stick droit ignoré
+            HostPad pil;
+            pil.buttons = BTN_A;
+            pil.lx = 32767, pil.rx = 32767;
+            push_npad(mm, 12, pil, 0);
+            const uint8_t* L = npad(mm, 0) + LIFO_JOYLEFT;
+            const uint8_t* ent = L + 0x20 + ld<uint64_t>(L + 0x10) * LIFO_ENTRY + 8;
+            uint64_t bt;
+            int32_t sx, sy, rx2;
+            memcpy(&bt, ent + 8, 8), memcpy(&sx, ent + 0x10, 4), memcpy(&sy, ent + 0x14, 4), memcpy(&rx2, ent + 0x18, 4);
+            verifier((bt & (1ull << 15)) && !(bt & 1) && sx == 0 && sy == -32767 && rx2 == 0,
+                     "pilote (Joy-Con 2 gauche à l'horizontale) : A → flèche bas, stick à droite → stick du Joy-Con vers "
+                     "le bas, pas de stick droit");
+        }
+        uint8_t info2[8] = {};
+        const int8_t arg2[4] = {2, 2, 0, 1};
+        CPUState c2{};
+        c2.x[0] = (uint64_t)(uintptr_t)info2, c2.x[1] = (uint64_t)(uintptr_t)arg2;
+        show_controller_support(&c2);
+        verifier(info2[0] == 2, "campagne en co-op : l'applet « manettes » compte 2 joueurs (plus de boucle)");
+        // l'artilleur (joueur 2, manette A) pousse son stick droit à droite et vers le haut
+        A.axes[sdl::RIGHTX] = 32767, A.axes[sdl::RIGHTY] = -32767;
+        lire();
+        auto jcms = [](int j, int cote, JcmsState* out) {
+            uint32_t h = (uint32_t)j | (uint32_t)cote << 8;
+            CPUState c{};
+            c.x[0] = (uint64_t)(uintptr_t)out, c.x[1] = 16, c.x[2] = (uint64_t)(uintptr_t)&h;
+            hid_jcms_states(&c);
+            return (int)c.x[0];
+        };
+        JcmsState e[16];
+        jcms(1, 1, e);
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        const int n2 = jcms(1, 1, e);
+        verifier(n2 >= 2 && e[0].dx > 0 && e[0].dy < 0 && (e[0].attributes & 3) == 3,
+                 "artilleur : le stick droit du joueur 2 déplace le capteur souris de son Joy-Con 2 droit, posé");
+        verifier(jcms(1, 0, e) == 0, "artilleur : pas de capteur sur le Joy-Con que le jeu ne voit pas (gauche)");
+        jcms(0, 0, e);
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        const int n1 = jcms(0, 0, e);
+        verifier(n1 >= 1 && e[0].dx == 0 && e[0].dy == 0 && !(e[0].attributes & 2),
+                 "pilote : le Joy-Con 2 gauche du joueur 1 a un capteur, levé et immobile (stick droit au repos)");
+        SixAxisState sa{};
+        const uint8_t poignee[4] = {0, 1, 1, 0};
+        CPUState c3{};
+        c3.x[0] = (uint64_t)(uintptr_t)&sa, c3.x[1] = (uint64_t)(uintptr_t)poignee;
+        hid_six_axis_state(&c3);
+        verifier((sa.attributes & 1) && sa.acc[0] < -0.5f,
+                 "artilleur : le capteur de mouvement dit son Joy-Con droit couché sur la tranche (mode souris du jeu)");
+        A.axes[sdl::RIGHTX] = A.axes[sdl::RIGHTY] = 0;
+        lire();
+        {   // artilleur : B tire (R du Joy-Con droit), comme RB et RT
+            HostPad art;
+            art.buttons = BTN_B;
+            push_npad(mm, 13, art, 1);
+            const uint8_t* L = npad(mm, 1) + LIFO_JOYRIGHT;
+            const uint8_t* ent = L + 0x20 + ld<uint64_t>(L + 0x10) * LIFO_ENTRY + 8;
+            uint64_t bt;
+            memcpy(&bt, ent + 8, 8);
+            verifier((bt & (1ull << 7)) && !(bt & 0xF), "artilleur : B tire (R de son Joy-Con droit), pas de bombe");
+        }
+        {   // échange des rôles : le pilote (joueur 1, manette C) tient son stick droit penché 0,4 s
+            C.axes[sdl::RIGHTX] = 32767;
+            lire();
+            coop_roles();
+            std::this_thread::sleep_for(std::chrono::milliseconds(400));
+            lire();
+            coop_roles();
+            verifier(coop_artilleur(0) && !coop_artilleur(1),
+                     "échange des rôles : le joueur 1 tient son stick droit, il devient artilleur, le joueur 2 pilote");
+            C.axes[sdl::RIGHTX] = 0;
+            A.axes[sdl::RIGHTX] = 32767;   // et le joueur 2 reprend la souris
+            lire();
+            coop_roles();
+            std::this_thread::sleep_for(std::chrono::milliseconds(400));
+            lire();
+            coop_roles();
+            A.axes[sdl::RIGHTX] = 0;
+            lire();
+            verifier(coop_artilleur(1), "échange des rôles : le joueur 2 reprend la souris de la même façon");
+        }
+        // sortie de la campagne en co-op : le jeu accepte de nouveau la manette Pro (0x41d) et relit aussitôt les
+        // manettes (applet) ; les styles doivent avoir changé sans attendre le tour suivant des entrées
+        g_styles_acceptes = 0x41d;
+        appliquer_styles();
+        verifier(ld<uint32_t>(npad(mm, 0)) == STYLE_FULLKEY && ld<uint32_t>(npad(mm, 1)) == STYLE_FULLKEY &&
+                     ld<uint32_t>(npad(mm, 1) + 0x4188) == DEVICE_FULLKEY,
+                 "hors de la campagne en co-op : les joueurs 1 et 2 redeviennent des manettes Pro, tout de suite");
+    }
 
     // local_players = 1 : toutes les manettes au joueur 1, comme avant
     g_reglages.local_players = 1;
