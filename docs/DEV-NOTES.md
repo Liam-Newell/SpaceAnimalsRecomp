@@ -4390,3 +4390,30 @@ User request: 32:9 (issue #2), "done properly": native 5120 × 1440 rendering, c
   would be 2 pixels or less.
 * **Limits seen**: some backdrops are images made for 16:9 (the title screen's Earth ends before the left edge in
   32:9). In-flight play (HUD, reticle) has not been checked in 32:9 yet.
+
+## HDR from PR #52, and 5.1 surround sound (branch surround-hdr)
+
+**HDR and ultrawide** come from PR #52 by sKuhLight (its five commits, cherry-picked with their author kept, without
+the mouse-mode commits of #51 that it was stacked on: `main` has its own mouse mode). Conflicts with `main`: the Linux
+swapchain format choice (kept, and the HDR10 choice applies after it on both platforms), the `RECOMP_HDR_PROBE` probe
+(replaced by the real answer), new `recomp.ini` blocks (all kept, HDR and format before `[performance]` and `[menu]`),
+the launcher's tabs (Controls and Graphics both have theirs). Checked on Windows 11, RTX 5080, a display with HDR on:
+"the display offers HDR10", `QueryDisplayHdrStatus → HDR10`, the game's own calibration (paper white 203, max 1000) and
+its luminance metadata.
+
+What #52 could not know about: the F1 menu, added after it, drew its sRGB colours straight into the HDR10 swapchain
+(white at peak brightness, text cyan). `menu_vk.cpp` now has a second fragment shader for HDR10 images: sRGB to linear,
+BT.709 to BT.2020, scaled to `hdr_paper_white`, PQ-encoded. Dear ImGui's backend takes no specialization info, so the
+paper white is a SPIR-V specialization constant whose default value is patched in the module before it is created
+(`pq_blanc`). F1 › Graphics also has HDR, Peak brightness and Paper white, the launcher's names, at the next launch.
+
+**5.1** (issue #28; setting as in the Mario Kart World recomp, `AUDIO_CHANNELS = auto | 2 | 6`): `audio_channels =
+auto | 2 | 6`, default auto. `audio_out::canaux()` decides once: auto is 6 when the default output device's mix format
+has 6 channels or more (WASAPI `GetMixFormat`; SDL on Linux). The game is told that count
+(`GetActiveAudioDeviceChannelCountForOutput`) and opens a 6-channel stream, FL FR FC LFE BL BR, which is passed through
+as is: stream buffers and the mixer have the output's channel count, a stereo stream goes to the two front speakers.
+WASAPI gets the device's own 5.1 mask (back 0x3F or side 0x60F, same slots in the frame), 0x3F otherwise, with
+AUTOCONVERTPCM converting if needed. Checked by recording the mix (`RECOMP_AUDIO_WAV`, now with the output's channel
+count) with 5.1 forced on a stereo device: the title music has distinct back channels (RMS 0.0068 against 0.012 in
+front), centre and LFE silent there. Stereo by auto on a 2-channel device: unchanged. Not heard on real 5.1 speakers
+yet. Launcher › Settings › Audio output and F1 › Game › Audio output, at the next launch.

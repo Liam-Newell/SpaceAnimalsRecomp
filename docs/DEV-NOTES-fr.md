@@ -4247,3 +4247,31 @@ Demande de l'utilisateur : le 32:9 (issue n° 2), « fait proprement » : rendu 
   présentation remplit la fenêtre quand les bandes noires feraient 2 pixels ou moins.
 * **Limites vues** : certains décors sont des images faites pour le 16:9 (la Terre de l'écran titre s'arrête avant le
   bord gauche en 32:9). Le jeu en vol (affichage tête haute, viseur) n'a pas encore été vérifié en 32:9.
+
+## HDR de la PR n° 52, et son 5.1 (branche surround-hdr)
+
+**HDR et écran ultra large** : les cinq commits de la PR n° 52 de sKuhLight, repris avec leur auteur, sans ceux du mode
+souris de la n° 51 sur lesquels elle était posée (`main` a son propre mode souris). Conflits avec `main` : le choix du
+format de la swapchain sous Linux (gardé ; le choix HDR10 vient après, sur les deux systèmes), la sonde
+`RECOMP_HDR_PROBE` (remplacée par la vraie réponse), les nouveaux blocs de `recomp.ini` (tous gardés, HDR et format avant
+`[performance]` et `[menu]`), les onglets du launcher (Contrôles et Graphismes ont chacun les leurs). Vérifié sous
+Windows 11, RTX 5080, écran en HDR : « the display offers HDR10 », `QueryDisplayHdrStatus → HDR10`, l'étalonnage du jeu
+(blanc papier 203, maximum 1000) et ses métadonnées de luminance.
+
+Ce que la n° 52 ne pouvait pas savoir : le menu F1, venu après, écrivait ses couleurs sRGB telles quelles dans la
+swapchain HDR10 (blanc à la luminosité maximale, texte cyan). `menu_vk.cpp` a un second shader de fragments pour les
+images HDR10 : sRGB vers linéaire, BT.709 vers BT.2020, mis au blanc papier `hdr_paper_white`, codé en PQ. Le backend de
+Dear ImGui ne prend pas d'informations de spécialisation : le blanc papier est une constante de spécialisation SPIR-V
+dont la valeur par défaut est remplacée dans le module avant sa création (`pq_blanc`). F1 › Graphismes a aussi HDR,
+Luminosité maximale et Blanc papier, les noms du launcher, au prochain lancement.
+
+**5.1** (issue n° 28 ; réglage comme le recomp de Mario Kart World, `AUDIO_CHANNELS = auto | 2 | 6`) : `audio_channels
+= auto | 2 | 6`, auto par défaut. `audio_out::canaux()` décide une fois : auto vaut 6 quand le format de mixage du
+périphérique de sortie par défaut a 6 canaux ou plus (WASAPI `GetMixFormat` ; SDL sous Linux). Le jeu apprend ce nombre
+(`GetActiveAudioDeviceChannelCountForOutput`) et ouvre un flux à 6 canaux, FL FR FC LFE BL BR, passé tel quel : les
+tampons des flux et le mixeur ont les canaux de la sortie, un flux stéréo va aux deux enceintes avant. WASAPI reçoit le
+masque 5.1 du périphérique (arrière 0x3F ou côtés 0x60F, mêmes places dans la trame), sinon 0x3F, AUTOCONVERTPCM
+convertissant au besoin. Vérifié en enregistrant le mixage (`RECOMP_AUDIO_WAV`, désormais aux canaux de la sortie), 5.1
+imposé sur un périphérique stéréo : la musique du titre a des canaux arrière distincts (RMS 0,0068 contre 0,012 à
+l'avant), centre et caisson muets là. Stéréo par auto sur un périphérique à 2 canaux : inchangé. Pas encore écouté sur de
+vraies enceintes 5.1. Launcher › Réglages › Sortie audio et F1 › Jeu › Sortie audio, au prochain lancement.

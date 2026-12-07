@@ -188,7 +188,8 @@ SpaceAnimalsRecomp so far.
 | 🔧 | Horizon OS services | 90% | Threads, files, controllers, applets, time and audio: everything the game has used so far |
 | 🔧 | Graphics (NVN on Vulkan) | 90% | The whole game draws correctly on NVIDIA; AMD support improved in 1.0.3; Intel is untested |
 | 🔧 | Controls | 90% | Keyboard and controllers (Xbox, PlayStation, Switch Pro, Joy-Con), all remappable in the launcher or in game |
-| 🔧 | HDR | 80% | Experimental: the game's own HDR10 output, when HDR is on in Windows (asked for in #30) |
+| 🔧 | HDR | 80% | Experimental: the game's own HDR10 output, when HDR is on in Windows (asked for in #30). Launcher › Graphics › Screen, or F1 › Graphics |
+| 🔧 | 5.1 surround sound | 70% | Experimental: the game's own 5.1 mix, sent to Windows when the output device has 6 channels (asked for in #28). Launcher › Settings › Audio output, or F1 › Game |
 | 🔧 | Ultrawide (21:9, 32:9) | 70% | Experimental: the game renders natively in the screen's format, menus and HUD stay 16:9 in the middle (asked for in #2) |
 | 🔧 | Mouse controls | 60% | Experimental since 1.2.0, Windows only: the game's own mouse mode, with the PC mouse |
 | 🔧 | In-game menu | 70% | Since 1.2.0: F1, Insert, or Guide on a controller; settings without going back to the launcher |
@@ -201,7 +202,6 @@ SpaceAnimalsRecomp so far.
 | 🗺️ | Online play | 0% | Planned: the game's online modes |
 | 🗺️ | amiibo | 0% | Planned: the game's amiibo features |
 | 🗺️ | Several controllers at once | 0% | Planned |
-| 🗺️ | 5.1 surround sound | 0% | Planned, as an experimental option: the game already mixes in 5.1 (asked for in #28) |
 
 ✅ done · 🔧 in progress · 🗺️ roadmap
 

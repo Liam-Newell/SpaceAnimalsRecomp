@@ -52,6 +52,10 @@ struct Settings {
     bool borderless = true;         // plein écran sans bordure (image pixel pour pixel) ; sinon fenêtré (Alt+Entrée bascule)
     std::string language = "auto";  // langue du jeu (code Switch : fr, en-US, ja…), auto = celle de Windows
     int vibration = 100;             // intensité des vibrations de la manette, en % (0 : aucune)
+    // Sortie audio (audio_out.cpp, canaux) : 0 auto (5.1 quand le périphérique de sortie a 6 canaux ou plus), 2 stéréo,
+    // 6 5.1 ; le jeu mixe lui-même en 5.1 quand on le lui dit (issue n° 28). Clé audio_channels, comme le recomp de
+    // Mario Kart World (AUDIO_CHANNELS).
+    int audio_channels = 0;
     // Co-op local (input.cpp, svc_hid.cpp) : joueurs au plus, 1 à 4 ; chaque manette rejoint à son premier appui comme
     // le plus petit joueur libre. 1 : toutes les manettes pilotent le joueur 1 (comme avant).
     int local_players = 4;

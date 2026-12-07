@@ -49,6 +49,10 @@ std::vector<std::pair<std::string, std::string>> settings_lignes(const Settings&
         {"volumetric_fog", s.volumetric_fog ? "true" : "false"},
         {"mouse_speed", std::to_string(s.mouse_speed)},
         {"local_players", std::to_string(s.local_players)},
+        {"audio_channels", s.audio_channels == 2 || s.audio_channels == 6 ? std::to_string(s.audio_channels) : "auto"},
+        {"hdr", s.hdr ? "true" : "false"},
+        {"hdr_peak", std::to_string(s.hdr_peak)},
+        {"hdr_paper_white", std::to_string(s.hdr_paper_white)},
         {"menu_size", s.menu_size == 1 ? "small" : s.menu_size == 3 ? "large" : "medium"},
     };
     for (int i = 0; i < Settings::K_NB; i++) {

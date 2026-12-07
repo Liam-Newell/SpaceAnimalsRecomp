@@ -169,6 +169,15 @@ const char* const kCleSouris = R"(
 mouse_keyboard = false
 )";
 
+// Apparu après la 1.2.0 (son 5.1, issue n° 28 ; audio_out.cpp)
+const char* const kCleAudio = R"(
+; Sortie audio : auto, 2 (stéréo) ou 6 (5.1). auto : 5.1 quand le périphérique de sortie de Windows a 6 canaux ou plus
+; (Paramètres › Son › propriétés du périphérique › Format ou Configurer). Le jeu mixe lui-même en 5.1.
+; Audio output: auto, 2 (stereo) or 6 (5.1). auto: 5.1 when Windows' output device has 6 channels or more (Settings ›
+; Sound › device properties › Format or Configure). The game mixes in 5.1 itself.
+audio_channels = auto
+)";
+
 // Apparu après la 1.1.0 (HDR, hle_gfx.cpp et vk_render.cpp)
 const char* const kCleHdr = R"(
 ; HDR : true ou false. Le jeu a sa propre sortie HDR10 ; il s'en sert quand l'écran est en HDR (activé dans les
@@ -458,6 +467,12 @@ void apply(const std::string& key, const std::string& val, const char* src) {
             HLOG("cfg", "%s: mouse_keyboard needs Windows for now: off", src);
         }
 #endif
+    } else if (k == "audio_channels") {
+        const std::string m = lower(trim(v));
+        long n = 0;
+        if (m == "auto") g_settings.audio_channels = 0;
+        else if (parse_int(m, &n) && (n == 2 || n == 6)) g_settings.audio_channels = (int)n;
+        else HLOG("cfg", "%s: audio_channels = '%s' invalid (auto, 2 or 6): ignored", src, v.c_str());
     } else if (k == "hdr") {
         bool b;
         if (parse_bool(v, &b)) g_settings.hdr = b;
@@ -599,6 +614,7 @@ void load_file(const std::string& path, bool create) {
             fputs(kCleCadence, w);
             fputs(kCleGpu, w);
             fputs(kCleSouris, w);
+            fputs(kCleAudio, w);
             fputs(kCleHdr, w);
             fputs(kCleFormat, w);
             fputs(kClePerf, w);   // (sections [performance] puis [menu] : après les réglages sans section)
@@ -652,6 +668,7 @@ void load_file(const std::string& path, bool create) {
         if (!vues.count("show_fps")) ajout += kCleMenu;
         if (!vues.count("local_players")) ajout += kCleJoueurs;
         if (!vues.count("hdr")) ajout += kCleHdr;
+        if (!vues.count("audio_channels")) ajout += kCleAudio;
         if (!vues.count("aspect_ratio")) ajout += kCleFormat;
         if (!ajout.empty()) {
             if (FILE* w = fopen(path.c_str(), "ab")) {

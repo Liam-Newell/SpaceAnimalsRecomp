@@ -257,6 +257,10 @@ const Texte TEXTES[] = {
      L"player. Click a player: it releases its controller. The same players as in the game (F1 › Controls › "
      L"Players), kept from one session to the next; each player's buttons: CONTROLLER tab. The keyboard always "
      L"drives player 1."},
+    {"reg_son", L"Sortie audio", L"Audio output"},
+    {"reg_son_aide", L"Auto : 5.1 avec 6 canaux ou plus", L"Auto: 5.1 with 6 channels or more"},
+    {"son_auto", L"Auto", L"Auto"},
+    {"son_stereo", L"Stéréo", L"Stereo"},
     {"jou_garde", L"Manette débranchée (gardée)", L"Controller unplugged (kept)"},
     {"jou_toutes", L"Toutes les manettes", L"All controllers"},
     {"jou_note_un", L"Joueurs en local : 1. Toutes les manettes et le clavier pilotent le joueur 1, comme avant le co-op.",

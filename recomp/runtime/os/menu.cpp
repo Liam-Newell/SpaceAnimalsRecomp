@@ -130,6 +130,17 @@ const Texte TEXTES[] = {
      "au lancement suivant.",
      "Automatic: the dedicated card with the most video memory. Changing the card redoes the shader preparation at the "
      "next launch."},
+    // HDR (réglages hdr, hdr_peak, hdr_paper_white) : mêmes noms que l'onglet Écran de la page Graphismes du launcher
+    {"hdr", "HDR", "HDR"},
+    {"hdr_aide",
+     "Sortie HDR10 du jeu, quand l'écran est en HDR (Paramètres de Windows › Écran › Utiliser HDR) ; sinon il reste en SDR.",
+     "The game's HDR10 output, when the screen is in HDR (Windows Settings › Display › Use HDR); otherwise it stays in SDR."},
+    {"hdr_pic", "Luminosité maximale", "Peak brightness"},
+    {"hdr_pic_aide", "Celle de votre écran, en nits (ses caractéristiques, ou l'étalonnage HDR de Windows).",
+     "Your screen's, in nits (its specifications, or the Windows HDR Calibration app)."},
+    {"hdr_blanc", "Blanc papier", "Paper white"},
+    {"hdr_blanc_aide", "Luminosité du blanc de l'interface et des scènes SDR, en nits. 203 : la valeur de référence.",
+     "Brightness of the interface's white and of SDR scenes, in nits. 203: the reference value."},
     {"en_service", "En service : ", "In use: "},
     {"carte_service", "Carte : ", "Card: "},
     // contrôles
@@ -209,6 +220,12 @@ const Texte TEXTES[] = {
     {"volume_partie", "Gardé pour cette partie seulement : le jeu n'a pas été lancé par le launcher.",
      "Kept for this session only: the game was not started by the launcher."},
     {"muet", "Muet", "Mute"},
+    // sortie audio (audio_channels) : même nom que la page Réglages du launcher
+    {"son", "Sortie audio", "Audio output"},
+    {"son_aide",
+     "Auto : 5.1 quand le périphérique de sortie de Windows a 6 canaux ou plus. Le jeu mixe lui-même en 5.1.",
+     "Auto: 5.1 when Windows' output device has 6 channels or more. The game mixes in 5.1 itself."},
+    {"son_stereo", "Stéréo", "Stereo"},
     {"langue", "Langue du jeu", "Game language"},
     {"langue_auto", "Auto (Windows)", "Auto (Windows)"},
     {"langue_aide", "Textes et voix du jeu. Auto : la langue de Windows.", "The game's text and voices. Auto: the Windows language."},
@@ -328,10 +345,17 @@ struct Choix {
     int brouillard = 1;    // brouillard volumétrique (volumetric_fog ; ligne montrée sous Linux, comme dans le launcher)
     int souris_vitesse = 100;   // mode souris : vitesse en % (mouse_speed)
     int joueurs = 3;            // joueurs en local, moins un (local_players : 1 à 4)
+    int son = 0;                // sortie audio : 0 auto, 1 stéréo, 2 5.1 (audio_channels)
+    int hdr = 0;                // sortie HDR10 (hdr)
+    int hdr_pic = 3;            // kPics (hdr_peak)
+    int hdr_blanc = 3;          // kBlancs (hdr_paper_white)
 };
 constexpr int kResolutions[] = {0, 720, 1080, 1440, 2160};
 constexpr int kCadences[] = {60, 90, 120, 144, 165};
 constexpr int kEchelles[] = {100, 85, 75, 67};
+// valeurs du HDR proposées, comme le launcher (lanceur.cpp, Z_HDR_PIC_G…)
+constexpr int kPics[] = {400, 600, 800, 1000, 1200, 1500, 2000, 4000, 10000};
+constexpr int kBlancs[] = {80, 100, 150, 203, 250, 300, 400, 500};
 Choix g_c, g_depart;
 std::vector<std::string> g_cartes;
 
@@ -370,6 +394,10 @@ Choix choix_de(const Settings& s) {
     c.brouillard = s.volumetric_fog;
     c.souris_vitesse = std::clamp(s.mouse_speed, 10, 1000);
     c.joueurs = std::clamp(s.local_players, 1, 4) - 1;
+    c.son = s.audio_channels == 2 ? 1 : s.audio_channels == 6 ? 2 : 0;
+    c.hdr = s.hdr;
+    c.hdr_pic = plus_proche(kPics, s.hdr_peak);
+    c.hdr_blanc = plus_proche(kBlancs, s.hdr_paper_white);
     return c;
 }
 void vers(const Choix& c, Settings& s) {
@@ -391,6 +419,10 @@ void vers(const Choix& c, Settings& s) {
     s.volumetric_fog = c.brouillard != 0;
     s.mouse_speed = c.souris_vitesse;
     s.local_players = c.joueurs + 1;
+    s.audio_channels = c.son == 1 ? 2 : c.son == 2 ? 6 : 0;
+    s.hdr = c.hdr != 0;
+    s.hdr_peak = kPics[c.hdr_pic];
+    s.hdr_paper_white = kBlancs[c.hdr_blanc];
 }
 
 // ---- textes des valeurs ----
@@ -425,6 +457,10 @@ std::string tx_langue(int v) {
 }
 std::string tx_oui_non(int v) { return T(v ? "oui" : "non"); }
 std::string tx_taille(int v) { return T(v == 0 ? "taille_1" : v == 2 ? "taille_3" : "taille_2"); }
+std::string tx_son(int v) { return v == 1 ? T("son_stereo") : v == 2 ? "5.1" : T("auto"); }
+std::string tx_nits(int v) { return std::to_string(v) + " nits"; }
+std::string tx_pic(int v) { return tx_nits(kPics[v]); }
+std::string tx_blanc(int v) { return tx_nits(kBlancs[v]); }
 std::string tx_joueurs(int v) { return v ? std::to_string(v + 1) : T("joueurs_1"); }
 
 // ---- réglages qui valent tout de suite ----
@@ -481,6 +517,9 @@ void lignes_init() {
     choix(V_GRAPHISMES, "fsr_version", &Choix::fsr_version, 2, tx_fsr_version, true, "fsr_version");
     curseur(V_GRAPHISMES, "nettete", &Choix::nettete, 10, tx_nettete, "fsr_sharpness", ap_nettete);
     choix(V_GRAPHISMES, "carte", &Choix::carte, (int)g_cartes.size(), tx_carte, true, "gpu");
+    choix(V_GRAPHISMES, "hdr", &Choix::hdr, 1, tx_oui_non, true, "hdr");
+    choix(V_GRAPHISMES, "hdr_pic", &Choix::hdr_pic, 8, tx_pic, true, "hdr_peak");
+    choix(V_GRAPHISMES, "hdr_blanc", &Choix::hdr_blanc, 7, tx_blanc, true, "hdr_paper_white");
     choix(V_CONTROLES, "joueurs_nb", &Choix::joueurs, 3, tx_joueurs, false, "local_players", ap_joueurs);
     Ligne joueurs{V_CONTROLES, G_PAGE, "joueurs"};
     joueurs.ouvre = V_JOUEURS;
@@ -498,6 +537,7 @@ void lignes_init() {
     clavier.ouvre = V_CLAVIER;
     g_lignes.push_back(clavier);
     curseur(V_JEU, "volume", &Choix::volume, 5, tx_volume, nullptr, ap_volume);
+    choix(V_JEU, "son", &Choix::son, 2, tx_son, true, "audio_channels");
     choix(V_JEU, "langue", &Choix::langue, kNbLanguages, tx_langue, true, "language");
     choix(V_JEU, "fps", &Choix::fps, 1, tx_oui_non, false, "show_fps", ap_fps);
     choix(V_JEU, "taille", &Choix::taille, 2, tx_taille, false, "menu_size", ap_taille);

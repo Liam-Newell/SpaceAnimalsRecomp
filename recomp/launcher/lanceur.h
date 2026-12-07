@@ -121,6 +121,7 @@ enum Zone : int {
     // onglet Manette : ‹ › le joueur dont les boutons sont montrés (chacun les siens), le bandeau (ouvre la liste des
     // joueurs), un joueur de cette liste
     Z_PADJ_G, Z_PADJ_D, Z_PADJ_LISTE, Z_PADJ_L0, Z_PADJ_L_FIN = Z_PADJ_L0 + 3,
+    Z_SON_G, Z_SON_D,   // page Réglages : sortie audio (auto, stéréo, 5.1)
     Z_ONGLET_IMAGE, Z_ONGLET_HDR, Z_HDR_G, Z_HDR_D, Z_HDR_PIC_G, Z_HDR_PIC_D, Z_HDR_BLANC_G, Z_HDR_BLANC_D,   // page
     Z_FORMAT_G, Z_FORMAT_D,                                               // Graphismes : onglets, format, HDR
 };
@@ -156,6 +157,7 @@ struct ReglagesJeu {   // recomp.ini du jeu
     bool sans_bordure = true;   // plein écran sans bordure, sinon fenêtré
     std::string langue = "auto";   // langue du jeu (code de la console), auto = celle de Windows
     int vibration = 100;        // vibrations de la manette, en % (0 : aucune)
+    int canaux_audio = 0;       // sortie audio (audio_channels) : 0 auto, 2 stéréo, 6 5.1
     // brouillard volumétrique du moteur (volumetric_fog, page Graphismes sous Linux) : coupé, la cinématique du prologue
     // passe de 13-22 à 55-60 img/s sur le Steam Deck
     bool brouillard = true;
